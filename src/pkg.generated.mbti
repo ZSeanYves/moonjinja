@@ -1,109 +1,116 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "ZSeanYves/moonjinja"
 
-import(
-  "moonbitlang/x/fs"
-)
+import {
+  "moonbitlang/core/debug",
+}
 
 // Values
-fn ensure_dir(String) -> Unit raise @fs.IOError
-
-fn load_template(name? : String) -> String raise
-
-fn nested_ctx() -> Map[String, Value]
-
-fn parse(Array[Token]) -> Template raise JinjaError
-
-fn render_template(Template, Map[String, Value], autoescape? : Bool) -> String raise
-
-fn tokenize(String) -> Array[Token] raise JinjaError
-
-fn write_tpl(String, String) -> Unit raise @fs.IOError
 
 // Errors
-type JinjaError
+pub(all) suberror JinjaError {
+  LexerError(String)
+  ParseError(String)
+  RenderError(String)
+}
+pub fn JinjaError::diagnostic(Self) -> ErrorDiagnostic
+pub fn JinjaError::message(Self) -> String
+pub fn JinjaError::stage(Self) -> ErrorStage
 
 // Types and methods
-pub(all) enum BinOp {
-  Add
-  Sub
-  Mul
-  Div
-  FloorDiv
-  Mod
-  Eq
-  Ne
-  Lt
-  Le
-  Gt
-  Ge
-  And
-  Or
+pub struct CompiledTemplate {
+  // private fields
 }
+pub fn[T : ToJson] CompiledTemplate::render(Self, T) -> String raise JinjaError
+pub fn CompiledTemplate::render_json(Self, Json) -> String raise JinjaError
+pub fn CompiledTemplate::render_json_to(Self, Json, (String) -> Unit) -> Unit raise JinjaError
+pub fn[T : ToJson] CompiledTemplate::render_to(Self, T, (String) -> Unit) -> Unit raise JinjaError
 
-pub struct Call {
-  name : String
-  args : Array[Expr]
+pub struct Environment {
+  // private fields
 }
+pub fn Environment::add_context_filter(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Value, String]) -> Unit
+pub fn Environment::add_context_function(Self, String, (ExtensionContext, Array[Value], Map[String, Value]) -> Result[Value, String]) -> Unit
+pub fn Environment::add_context_test(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Bool, String]) -> Unit
+pub fn Environment::add_filter(Self, String, (Value, Array[Value]) -> Result[Value, String]) -> Unit
+pub fn Environment::add_function(Self, String, (Array[Value]) -> Result[Value, String]) -> Unit
+pub fn Environment::add_template(Self, String, String) -> Unit raise JinjaError
+pub fn Environment::add_test(Self, String, (Value, Array[Value]) -> Result[Bool, String]) -> Unit
+pub fn Environment::allow_extension_in_sandbox(Self, String) -> Unit
+pub fn Environment::clear_autoescape_callback(Self) -> Unit
+pub fn Environment::clear_cache(Self) -> Unit
+pub fn Environment::get_template(Self, String) -> CompiledTemplate raise JinjaError
+pub fn Environment::new() -> Self
+pub fn Environment::reload_template(Self, String) -> Unit
+pub fn Environment::remove_filter(Self, String) -> Unit
+pub fn Environment::remove_function(Self, String) -> Unit
+pub fn Environment::remove_template(Self, String) -> Unit
+pub fn Environment::remove_test(Self, String) -> Unit
+pub fn[T : ToJson] Environment::render(Self, String, T) -> String raise JinjaError
+pub fn Environment::set_autoescape_callback(Self, (String) -> Bool) -> Unit
+pub fn Environment::set_loader(Self, (String) -> Result[String, String]) -> Unit
+pub fn Environment::set_options(Self, RenderOptions) -> Unit
+pub fn Environment::set_versioned_loader(Self, (String) -> Result[(String, String), String]) -> Unit
 
-pub(all) enum Expr {
-  TextNode(String, Bool, Bool)
-  RawText(String)
-  Var(VarPath)
-  Literal(Value)
-  Unary(UnOp, Expr)
-  Binary(Expr, BinOp, Expr)
-  FilterChain(Expr, Array[Call])
-  IfBlock(Expr, Array[Expr], Array[Expr])
-  ForBlock(String, Expr, Array[Expr])
-  IncludeNode(String)
-  BlockNode(String, Array[Expr])
-  SetStmt(String, Expr)
-  WithBlock(Map[String, Expr], Array[Expr])
-  Break
-  Continue
-  Sequence(Array[Expr])
+pub struct ErrorDiagnostic {
+  // private fields
 }
+pub fn ErrorDiagnostic::message(Self) -> String
+pub fn ErrorDiagnostic::span(Self) -> SourceSpan?
+pub fn ErrorDiagnostic::stage(Self) -> ErrorStage
+pub fn ErrorDiagnostic::template_name(Self) -> String?
+pub fn ErrorDiagnostic::template_trace(Self) -> Array[String]
 
-pub struct Template {
-  parent : String?
-  body : Array[Expr]
-}
+pub(all) enum ErrorStage {
+  Lexer
+  Parser
+  Render
+} derive(Eq, @debug.Debug)
 
-pub(all) enum Token {
-  Text(String)
-  VarStart(Bool)
-  VarEnd(Bool)
-  BlockStart(Bool)
-  BlockEnd(Bool)
-  CommentStart
-  CommentEnd
-  Identifier(String)
-  Literal(String)
-  Operator(String)
-  Delimiter(Char)
-  EOF
+pub struct ExtensionContext {
+  // private fields
 }
+pub fn ExtensionContext::autoescape(Self) -> Bool
+pub fn ExtensionContext::sandboxed(Self) -> Bool
+pub fn ExtensionContext::template_name(Self) -> String
 
-pub(all) enum UnOp {
-  Not
-  Neg
-  Pos
+pub struct RenderOptions {
+  // private fields
 }
+pub fn RenderOptions::default() -> Self
+pub fn RenderOptions::with_autoescape(Self, Bool) -> Self
+pub fn RenderOptions::with_cache_capacity(Self, Int) -> Self
+pub fn RenderOptions::with_compile_limits(Self, Int, Int) -> Self
+pub fn RenderOptions::with_features(Self, Bool, Bool, Bool) -> Self
+pub fn RenderOptions::with_limits(Self, Int, Int, Int) -> Self
+pub fn RenderOptions::with_sandbox(Self, Bool) -> Self
+pub fn RenderOptions::with_strict_undefined(Self, Bool) -> Self
+pub fn RenderOptions::with_structural_limits(Self, Int, Int) -> Self
+pub fn RenderOptions::with_whitespace_control(Self, Bool, Bool) -> Self
+
+pub(all) struct SourceSpan {
+  start : Int
+  end : Int
+  line : Int
+  column : Int
+  end_line : Int
+  end_column : Int
+} derive(Eq, @debug.Debug)
 
 pub(all) enum Value {
+  Undefined
   Null
   IntValue(Int)
+  DoubleValue(Double)
   BoolValue(Bool)
   StrValue(String)
   SafeStr(String)
   ListValue(Array[Value])
   MapValue(Map[String, Value])
 }
-
-pub struct VarPath {
-  parts : Array[String]
-}
+pub fn Value::as_int(Self) -> Int?
+pub fn Value::as_string(Self) -> String?
+pub fn Value::to_display_string(Self) -> String
 
 // Type aliases
 
