@@ -1,0 +1,22 @@
+[
+  {
+    "name": "operators.txt",
+    "output": "3.5|-4|1|right|fallback"
+  },
+  {
+    "name": "truthiness.txt",
+    "output": "yes"
+  },
+  {
+    "name": "expressions.txt",
+    "output": "answer=42|64|yes|true"
+  },
+  {
+    "name": "control.txt",
+    "output": "13"
+  },
+  {
+    "name": "escape.html",
+    "output": "&lt;unsafe&gt;"
+  }
+]

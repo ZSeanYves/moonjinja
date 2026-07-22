@@ -1,0 +1,32 @@
+[
+  {
+    "name": "operators.txt",
+    "template": "{{ 7 / 2 }}|{{ -7 // 2 }}|{{ -7 % 2 }}|{{ 'left' and 'right' }}|{{ '' or 'fallback' }}",
+    "context": {},
+    "autoescape": false
+  },
+  {
+    "name": "truthiness.txt",
+    "template": "{% if value %}yes{% else %}no{% endif %}",
+    "context": { "value": "false" },
+    "autoescape": false
+  },
+  {
+    "name": "expressions.txt",
+    "template": "{{ 'answer=' ~ 42 }}|{{ 2 ** 3 ** 2 }}|{{ 'yes' if enabled else 'no' }}|{{ 1 < 2 < 3 }}",
+    "context": { "enabled": true },
+    "autoescape": false
+  },
+  {
+    "name": "control.txt",
+    "template": "{% for item in items %}{% if item is odd %}{{ item }}{% endif %}{% else %}empty{% endfor %}",
+    "context": { "items": [1, 2, 3] },
+    "autoescape": false
+  },
+  {
+    "name": "escape.html",
+    "template": "{{ value }}",
+    "context": { "value": "<unsafe>" },
+    "autoescape": true
+  }
+]

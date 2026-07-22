@@ -6,30 +6,56 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Setup MoonBit
-        uses: hustcer/setup-moonbit@v1
+        uses: hustcer/setup-moonbit@v1.22
 
-      - name: Install dependencies
+      - name: Check formatting
+        run: moon fmt --check
+
+      - name: Check all stable targets
+        run: moon check --target all --deny-warn
+
+      - name: Build all stable targets
+        run: moon build --target all --deny-warn
+
+      - name: Run tests on all stable targets
+        run: moon test --target all --deny-warn
+
+      - name: Verify MiniJinja differential fixtures
+        shell: bash
+        run: diff -u tests/differential_expected.json <(cargo run --quiet --manifest-path tools/minijinja-oracle/Cargo.toml < tests/differential_cases.json)
+
+      - name: Build native benchmarks
+        run: moon bench --target native --release --build-only --deny-warn
+
+      - name: Generate API documentation
+        run: bash tools/generate-docs.sh
+
+      - name: Generate coverage report
         run: |
-          moon update
-          moon install
+          moon coverage clean
+          moon test --target wasm-gc --enable-coverage --deny-warn
+          moon coverage analyze -p ZSeanYves/moonjinja
+          moon coverage report -p ZSeanYves/moonjinja -f summary
+          moon coverage report -p ZSeanYves/moonjinja -f cobertura -o _build/coverage.xml
 
-      - name: Check code (deny warnings)
-        run: moon check --deny-warn
-
-      - name: Run tests
-        run: moon test --target native
+      - name: Audit package contents
+        run: moon package --list
 
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7.0.0
         with:
+          files: _build/coverage.xml
+          disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
-          slug: ZSeanYves/moonjinja
