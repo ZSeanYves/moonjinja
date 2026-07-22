@@ -1,227 +1,159 @@
-# 🧩 MoonbitJinja: A Tiny Jinja‑like Template Engine for MoonBit
+# MoonJinja
 
-[English](#) | [简体中文](#)
+[简体中文](README_CN.md)
 
-**MoonbitJinja** is a lightweight, dependency‑free template engine for **MoonBit**, inspired by Jinja.  
-It parses a small but expressive template syntax (blocks, variables, filters, and inheritance) and renders HTML/text safely with optional auto‑escaping.
+MoonJinja is a runtime Jinja-style template engine for MoonBit. Version 0.2
+uses an `Environment` registry, accepts any `ToJson` value, caches compiled
+templates, and runs on wasm, wasm-gc, JavaScript, and native targets.
 
----
+## Install
 
-## ✨ Features
-
-- Familiar Jinja‑style tags: `{{ ... }}` (variables) and `{% ... %}` (statements)
-- Block statements: **if**, **for**, **with**, **block / endblock**, **include**, **set**, **break**, **continue**
-- Template inheritance: **extends**, with block overriding & content merging
-- Filters & pipes: `split(",")`, `trim`, `upper`, `safe`, `escape` (chainable like `x | trim | upper`)
-- Optional **autoescape** with HTML escaping that you can turn on/off per render
-- Whitespace control with strip markers: `-{% ... %}` or `{%- ... %}`, `-}}` and `{{-`
-- Safe template loading with path normalization and root boundary checks
-- Clear error types: **ParseError** and **RenderError**
-- Comes with example templates and tests
-
----
-
-## 📦 Installation
+The command below becomes valid after the `0.2.0` release candidate is
+published to mooncakes.io. The repository itself is currently the source of
+truth for the unreleased version.
 
 ```bash
-moon add ZSeanYves/moonjinja
+moon add ZSeanYves/moonjinja@0.2.0
 ```
 
-Or edit your `moon.mod.json`:
-
-```json
-"import": ["ZSeanYves/moonjinja"]
-```
-
-> The module path above assumes your repository is named `moonjinja`. Adjust if needed.
-
----
-
-## 🚀 Quick Start
-
-### 1) Put your templates under `templates/`
-
-**`templates/base.html`**
-
-```html
-<!DOCTYPE html>
-<html>
-<head><title>{% block title %}Base Title{% endblock %}</title></head>
-<body>
-<header>{% include "partials/header.html" %}</header>
-<main>{% block content %}Base content{% endblock %}</main>
-</body>
-</html>
-```
-
-**`templates/partials/header.html`**
-
-```html
-<h1>{{ "MoonBitJinja" | upper }}</h1>
-```
-
-**`templates/example.html`** (default demo)
-
-```jinja2
-{% extends "base.html" %}
-
-{% block title %}MoonBitJinja Example{% endblock %}
-
-{% block content %}
-  {% set items = "alpha, beta, stop, gamma" %}
-  <ul>
-  {% for it in items | split(",") %}
-    {% if it | trim == "stop" %}
-      {% break %}
-    {% endif %}
-    <li>{{ it | trim | upper }}</li>
-  {% endfor %}
-  </ul>
-
-  {% with msg = "<b>hi & bye</b>" %}
-  <p>raw: {{ msg }}</p>
-  <p>safe: {{ msg | safe }}</p>
-  <p>esc: {{ msg | escape }}</p>
-  {% endwith %}
-{% endblock %}
-```
-
-### 2) Render it in MoonBit
+Add the package to `moon.pkg`:
 
 ```moonbit
-use ZSeanYves/moonjinja
-
-// 读取模板文本（默认 "example.html"）并渲染
-let text = load_template()  // same as load_template("example.html")
-let tpl  = parse(tokenize(text))
-
-// 可选择 autoescape=true 进行 HTML 转义
-let html = render_template(tpl, empty_ctx(), autoescape=true)
-println(html)
+import {
+  "ZSeanYves/moonjinja",
+}
 ```
 
-**Sample output (with `autoescape=true`):**
+## Quick Start
 
-```html
-<!DOCTYPE html>
-<html>
-<head><title>MoonBitJinja Example</title></head>
-<body>
-<header><h1>MOONBITJINJA</h1>
-</header>
-<main>
-  <ul>
-    <li>ALPHA</li>
-    <li>BETA</li>
-  </ul>
-  <p>raw: &lt;b&gt;hi &amp; bye&lt;/b&gt;</p>
-  <p>safe: <b>hi & bye</b></p>
-  <p>esc: <b>hi & bye</b></p>
-</main>
-</body>
-</html>
+```moonbit
+fn render_page() -> String raise Error {
+  let environment = @moonjinja.Environment::new()
+  environment.set_options(
+    @moonjinja.RenderOptions::default().with_autoescape(true),
+  )
+  environment.add_template(
+    "hello.html",
+    "Hello {{ user.name | upper }}!",
+  )
+  environment.render("hello.html", {
+    "user": { "name": "MoonBit" },
+  })
+}
 ```
 
-> Notice how `raw` is escaped under `autoescape=true`, while `safe`/`escape` leave raw HTML intact for demonstration.
-
----
-
-## 🧭 Public API (User‑Facing)
-
-> Below are the functions you typically use when embedding MoonbitJinja in your program.
-
-### Loading
-
-| Function | Signature | Notes |
-| --- | --- | --- |
-| `load_template` | `load_template(name~ : String = "example.html") -> String raise Error` | Reads a file under `TEMPLATE_ROOT` (defaults to `templates/`). It normalizes the path and ensures the final path stays within root to prevent path traversal. |
-
-### Tokenize → Parse → Render
-
-| Function | Signature | Notes |
-| --- | --- | --- |
-| `tokenize` | `tokenize(String) -> Array[Token]` | Jinja‑style lexer. Supports strip markers for whitespace control. |
-| `parse` | `parse(Array[Token]) -> Template raise JinjaError` | Builds an AST (with inheritance info) from tokens. |
-| `render_template` | `render_template(Template, Map[String,Value], autoescape: Bool) -> String raise JinjaError` | Renders the template with a simple value model and filters. |
-
-### Values & Filters
-
-- `Value`: supports `StrValue`, `IntValue`, `BoolValue`, `Null`, as well as arrays/maps where used.
-- Built‑in filters:
-  - `upper` — convert to uppercase
-  - `trim` — remove surrounding whitespace
-  - `split(delim : String)` — split string into array
-  - `safe` — mark string as safe (skip escaping even when `autoescape=true`)
-  - `escape` — mark string to be escaped under `autoescape=true`
-
-> Filters can be chained: `{{ x | trim | upper }}`.  
-> `safe`/`escape` interact with the renderer’s `autoescape` flag as expected.
-
-### Statements (Blocks)
-
-- `{% if cond %}…{% else %}…{% endif %}`
-- `{% for x in xs %}…{% endfor %}` (supports `{% break %}`, `{% continue %}`)
-- `{% set name = expr %}`
-- `{% with a = 1, b = 2 %}…{% endwith %}`
-- `{% include "path/to/file.html" %}`
-- `{% block name %}…{% endblock %}` + `{% extends "base.html" %}`
-
-### Whitespace Control
-
-Use dashes to trim surrounding text nodes:
-
-- Left trim: `{%- ... %}` or `{{- ... }}`
-- Right trim: `{% ... -%}` or `{{ ... -}}`
-
-The parser records strip flags next to `Text` so the renderer can remove adjoining whitespace.
-
----
-
-## 🧪 Tests
-
-This repository includes tests that cover the lexer, parser, and renderer (filters, control flow, `include`, `extends`, and auto‑escape behavior).
+The complete executable example is in `src/examples/basic`:
 
 ```bash
-moon test
+moon run src/examples/basic
 ```
 
-Typical assertions include:
+## Loading Templates
 
-- Breaks the loop when encountering `"stop"`
-- Child overrides parent blocks via `extends`
-- `autoescape=true` escapes by default; `safe/escape` filters show the raw HTML
+Templates can be registered directly or resolved by an application-owned
+loader. The core package does not access the filesystem.
 
----
-
-## ⚠️ Errors
-
-`JinjaError` is raised for template problems and has at least two variants:
-
-- `ParseError(String)` — illegal tokens, mismatched tags, incomplete blocks, etc.
-- `RenderError(String)` — runtime issues such as unknown filter/variable, or invalid value operations
-
----
-
-## 🧱 Project Structure (Suggested)
-
-```
-templates/
-  base.html
-  example.html
-  partials/
-    header.html
-
-src/
-  lexer.mbt
-  parser.mbt
-  render.mbt
-  moonjinja_test.mbt
+```moonbit
+let environment = @moonjinja.Environment::new()
+environment.set_loader(name => {
+  match name {
+    "layout.html" => Ok("<{% block body %}{% endblock %}>")
+    "page.html" => Ok(
+      "{% extends \"layout.html\" %}" +
+      "{% block body %}{{ message }}{% endblock %}",
+    )
+    _ => Err("template not found: " + name)
+  }
+})
+let output = environment.render("page.html", { "message": "Ready" })
 ```
 
-Set `TEMPLATE_ROOT` to `templates/` (or any folder you prefer) in your code/config.
+Loader results and parsed templates are cached. Replacing the loader
+invalidates loader-owned entries while preserving templates added with
+`add_template`. `reload_template` refreshes one loader entry, `clear_cache`
+reparses all registered sources, and a cache capacity of zero disables loader
+source snapshots as well as parsed-template caching.
 
----
+For development reloads, `set_versioned_loader` returns `(source, version)`;
+the environment recompiles only when the version token changes.
 
-## 📜 License
+## Extensions
 
-Licensed under **Apache‑2.0**. See `LICENSE` for details.
+Built-ins and user extensions use the same registry contracts:
+
+```moonbit
+environment.add_filter("surround", (value, args) => {
+  let marker = match args {
+    [first, ..] => first.to_display_string()
+    [] => "*"
+  }
+  Ok(@moonjinja.Value::StrValue(
+    marker + value.to_display_string() + marker,
+  ))
+})
+environment.add_function("answer", _ =>
+  Ok(@moonjinja.Value::IntValue(42)))
+environment.add_test("positive", (value, _) =>
+  match value {
+    @moonjinja.Value::IntValue(number) => Ok(number > 0)
+    _ => Err("positive expects an integer")
+  })
+```
+
+Context-aware variants accept keyword arguments and receive the logical
+template name, autoescape state, and sandbox state through
+`ExtensionContext`. Values are deep-copied at the callback boundary.
+
+## Supported Syntax
+
+- Variables, dotted lookup, indexing, list/map literals, arithmetic, `**`,
+  `~`, chained comparisons, value-preserving `and`/`or`, inline conditionals,
+  `in`, and `is` tests.
+- `if`/`elif`/`else`, `for`/`else`, loop metadata, `break`, and `continue`.
+- `set`, scoped `with`, `include` with or without context, and raw blocks.
+- `macro`, default parameters, `call`/`caller`, `import`, and `from import`.
+- Multi-level `extends`, `block`, `super()`, and `self.block()`.
+- Explicit `-` whitespace markers plus environment-level `trim_blocks` and
+  `lstrip_blocks`.
+
+Built-in filters include `upper`, `lower`, `trim`, `split`, `safe`, `escape`
+(`e`), `length`, `default`, `join`, `replace`, `first`, `last`, `reverse`,
+`abs`, `string`, `capitalize`, `title`, `wordcount`, `sum`, `min`, `max`,
+`unique`, `sort`, `keys`, `values`, and `items`. Built-in functions include
+`range`, `list`, `dict`, and `namespace`.
+
+## Safety And Limits
+
+Enable autoescape for HTML output. `escape` always encodes unsafe text and
+returns a safe string; `safe` must only be used with trusted HTML.
+
+`RenderOptions` configures strict undefined values, whitespace behavior, fuel,
+parser/renderer/include depth, UTF-8 output and source byte limits, cache
+capacity, and maximum `range` allocation.
+Template names reject absolute paths, drive-letter paths, and `..` segments.
+Include and inheritance cycles are rejected.
+
+`with_sandbox(true)` forces autoescape, rejects `safe`, and denies custom
+extensions unless explicitly admitted with `allow_extension_in_sandbox`.
+Host callbacks and loaders remain trusted application code and need an outer
+process/container boundary when templates are fully untrusted.
+
+`CompiledTemplate::render_to` streams output chunks to a callback without
+building the complete result string.
+
+## Validation
+
+```bash
+moon fmt --check
+moon check --target all --deny-warn
+moon test --target all --deny-warn
+moon bench --target native --release --deny-warn
+```
+
+See [compatibility](docs/COMPATIBILITY.md),
+[0.2 migration](docs/MIGRATION_0.2.md), and
+[performance](docs/PERFORMANCE.md) for detailed behavior.
+
+## License
+
+Apache-2.0.

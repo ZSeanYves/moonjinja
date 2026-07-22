@@ -1,220 +1,145 @@
-# 🧩 MoonbitJinja：MoonBit 的轻量级模板引擎
+# MoonJinja
 
-[English](#) | [简体中文](#)
+[English](README.md)
 
-**MoonbitJinja** 是一个基于 **MoonBit** 的轻量级模板引擎，灵感来自 Jinja。  
-它实现了模板继承、变量插值、过滤器、控制结构与 HTML 安全渲染，适合教学与工程使用。
+MoonJinja 是面向 MoonBit 的运行时 Jinja 风格模板引擎。0.2 版本以
+`Environment` 统一管理模板、loader、缓存和扩展，直接接受任意 `ToJson` 数据，
+并支持 wasm、wasm-gc、JavaScript 与 native 后端。
 
----
+## 安装
 
-## ✨ 功能特性
-
-- Jinja 风格语法：`{{ ... }}`（变量）与 `{% ... %}`（语句）
-- 支持语句：**if**、**for**、**with**、**block / endblock**、**include**、**set**、**break**、**continue**
-- 模板继承：`extends` 支持父模板块覆盖与内容合并
-- 管道与过滤器：支持 `split(",")`、`trim`、`upper`、`safe`、`escape` 等链式过滤器
-- 自动转义：可选 HTML Autoescape 模式，防止 XSS
-- 空白控制：支持 `{%- ... %}`、`{{- ... }}` 等 strip 标记
-- 安全加载机制：路径归一化、根目录限制与安全检查
-- 明确的错误类型：`ParseError` 与 `RenderError`
-- 自带示例模板与单元测试
-
----
-
-## 📦 安装
+下列命令需等待 `0.2.0` 发布到 mooncakes.io 后使用；发布前以本仓库源码为准。
 
 ```bash
-moon add ZSeanYves/moonjinja
+moon add ZSeanYves/moonjinja@0.2.0
 ```
 
-或手动编辑 `moon.mod.json`：
-
-```json
-"import": ["ZSeanYves/moonjinja"]
-```
-
-> 上述路径假设仓库名为 `moonjinja`，如有不同请自行修改。
-
----
-
-## 🚀 快速开始
-
-### 1）准备模板目录 `templates/`
-
-**`templates/base.html`**
-
-```html
-<!DOCTYPE html>
-<html>
-<head><title>{% block title %}Base Title{% endblock %}</title></head>
-<body>
-<header>{% include "partials/header.html" %}</header>
-<main>{% block content %}Base content{% endblock %}</main>
-</body>
-</html>
-```
-
-**`templates/partials/header.html`**
-
-```html
-<h1>{{ "MoonBitJinja" | upper }}</h1>
-```
-
-**`templates/example.html`**（默认演示模板）
-
-```jinja2
-{% extends "base.html" %}
-
-{% block title %}MoonBitJinja 示例{% endblock %}
-
-{% block content %}
-  {% set items = "alpha, beta, stop, gamma" %}
-  <ul>
-  {% for it in items | split(",") %}
-    {% if it | trim == "stop" %}
-      {% break %}
-    {% endif %}
-    <li>{{ it | trim | upper }}</li>
-  {% endfor %}
-  </ul>
-
-  {% with msg = "<b>hi & bye</b>" %}
-  <p>raw: {{ msg }}</p>
-  <p>safe: {{ msg | safe }}</p>
-  <p>esc: {{ msg | escape }}</p>
-  {% endwith %}
-{% endblock %}
-```
-
-### 2）在 MoonBit 中渲染
+在应用包的 `moon.pkg` 中导入：
 
 ```moonbit
-use ZSeanYves/moonjinja
-
-// 默认加载 "example.html" 模板
-let text = load_template()
-let tpl  = parse(tokenize(text))
-
-// 可启用 HTML 自动转义
-let html = render_template(tpl, empty_ctx(), autoescape=true)
-println(html)
+import {
+  "ZSeanYves/moonjinja",
+}
 ```
 
-**输出示例（autoescape=true 时）：**
+## 快速开始
 
-```html
-<!DOCTYPE html>
-<html>
-<head><title>MoonBitJinja 示例</title></head>
-<body>
-<header><h1>MOONBITJINJA</h1>
-</header>
-<main>
-  <ul>
-    <li>ALPHA</li>
-    <li>BETA</li>
-  </ul>
-  <p>raw: &lt;b&gt;hi &amp; bye&lt;/b&gt;</p>
-  <p>safe: <b>hi & bye</b></p>
-  <p>esc: <b>hi & bye</b></p>
-</main>
-</body>
-</html>
+```moonbit
+fn render_page() -> String raise Error {
+  let environment = @moonjinja.Environment::new()
+  environment.set_options(
+    @moonjinja.RenderOptions::default().with_autoescape(true),
+  )
+  environment.add_template(
+    "hello.html",
+    "Hello {{ user.name | upper }}!",
+  )
+  environment.render("hello.html", {
+    "user": { "name": "MoonBit" },
+  })
+}
 ```
 
-> 可见 `autoescape=true` 时，`raw` 被转义，而 `safe` 与 `escape` 输出原始 HTML。
-
----
-
-## 🧭 对外接口
-
-### 加载模板
-
-| 函数 | 签名 | 说明 |
-| --- | --- | --- |
-| `load_template` | `load_template(name~ : String = "example.html") -> String raise Error` | 从模板根目录读取文件，默认加载 `example.html`，包含路径安全检查。 |
-
-### 词法解析 → 语法解析 → 渲染
-
-| 函数 | 签名 | 说明 |
-| --- | --- | --- |
-| `tokenize` | `tokenize(String) -> Array[Token]` | 模板词法分析器，支持空白 strip 标记。 |
-| `parse` | `parse(Array[Token]) -> Template raise JinjaError` | 将 token 序列转换为语法树（AST）。 |
-| `render_template` | `render_template(Template, Map[String,Value], autoescape: Bool) -> String raise JinjaError` | 根据上下文变量与过滤器渲染输出字符串。 |
-
-### 内置过滤器
-
-- `upper`：转大写  
-- `trim`：去除前后空白  
-- `split(delim)`：按分隔符拆分字符串  
-- `safe`：标记字符串为安全（不转义）  
-- `escape`：强制转义 HTML
-
-> 可链式使用：`{{ x | trim | upper }}`  
-> 与 `autoescape` 选项协同工作。
-
-### 控制语句
-
-- `{% if cond %}...{% else %}...{% endif %}`
-- `{% for x in xs %}...{% endfor %}`（支持 `{% break %}`、`{% continue %}`）
-- `{% set name = expr %}`
-- `{% with a = 1, b = 2 %}...{% endwith %}`
-- `{% include "path/file.html" %}`
-- `{% block name %}...{% endblock %}` + `{% extends "base.html" %}`
-
-### 空白控制
-
-- 左侧去空：`{%- ... %}` 或 `{{- ... }}`  
-- 右侧去空：`{% ... -%}` 或 `{{ ... -}}`
-
-渲染器根据 strip 标志自动调整文本块空白。
-
----
-
-## 🧪 测试
-
-内置单元测试覆盖以下场景：
-
-- 词法分析与 strip 控制  
-- 块结构与循环嵌套  
-- 模板继承与 include  
-- 过滤器与 autoescape 行为  
+仓库内的完整可执行示例位于 `src/examples/basic`：
 
 ```bash
-moon test
+moon run src/examples/basic
 ```
 
----
+## 模板加载
 
-## ⚠️ 错误类型
+模板既可以直接注册，也可以交给应用提供的 loader。核心包不再访问文件系统：
 
-`JinjaError` 包含以下两类：
-
-- `ParseError`：语法错误（如标签不匹配、意外 EOF 等）  
-- `RenderError`：运行期错误（变量未定义、过滤器不存在等）
-
----
-
-## 📁 推荐项目结构
-
-```
-templates/
-  base.html
-  example.html
-  partials/
-    header.html
-
-src/
-  lexer.mbt
-  parser.mbt
-  render.mbt
-  moonjinja_test.mbt
+```moonbit
+let environment = @moonjinja.Environment::new()
+environment.set_loader(name => {
+  match name {
+    "layout.html" => Ok("<{% block body %}{% endblock %}>")
+    "page.html" => Ok(
+      "{% extends \"layout.html\" %}" +
+      "{% block body %}{{ message }}{% endblock %}",
+    )
+    _ => Err("template not found: " + name)
+  }
+})
+let output = environment.render("page.html", { "message": "Ready" })
 ```
 
-设置 `TEMPLATE_ROOT = "templates/"` 或在配置中自定义路径。
+loader 结果和解析后的模板都会缓存。替换 loader 时只失效 loader 加载的条目，
+不会删除 `add_template` 注册的模板；`reload_template` 刷新单个 loader 条目，
+`clear_cache` 清除全部解析缓存，容量设为 0 可关闭解析和 loader 源缓存。
+开发态可使用返回 `(source, version)` 的 `set_versioned_loader`；只有版本令牌变化时
+才重新编译。
 
----
+## 扩展函数、过滤器和测试
 
-## 📜 许可证
+内置能力和外部扩展使用相同的 registry 接口：
 
-基于 **Apache-2.0** 协议开源。详见 `LICENSE` 文件。
+```moonbit
+environment.add_filter("surround", (value, args) => {
+  let marker = match args {
+    [first, ..] => first.to_display_string()
+    [] => "*"
+  }
+  Ok(@moonjinja.Value::StrValue(
+    marker + value.to_display_string() + marker,
+  ))
+})
+environment.add_function("answer", _ =>
+  Ok(@moonjinja.Value::IntValue(42)))
+environment.add_test("positive", (value, _) =>
+  match value {
+    @moonjinja.Value::IntValue(number) => Ok(number > 0)
+    _ => Err("positive expects an integer")
+  })
+```
+
+带 context 的注册接口还支持 keyword arguments，并通过 `ExtensionContext` 提供
+模板名、autoescape 和 sandbox 状态。回调边界会深拷贝动态值。
+
+## 支持的语法
+
+- 变量、点路径、索引、列表/映射字面量、真除法、`**`、`~`、比较链、
+  保留操作数的 `and`/`or`、行内条件、`not`、`in` 和 `is` 测试。
+- `if`/`elif`/`else`、`for`/`else`、循环元数据、`break`、`continue`。
+- `set`、具有独立 scope 的 `with`、带/不带 context 的 include、raw 块。
+- `macro`、默认参数、`call`/`caller`、`import`、`from import`。
+- 多级 `extends`、`block`、`super()` 和 `self.block()`。
+- `-` 空白标记，以及环境级 `trim_blocks`、`lstrip_blocks`。
+
+内置过滤器包括 `upper`、`lower`、`trim`、`split`、`safe`、`escape`
+（别名 `e`）、`length`、`default`、`join`、`replace`、`first`、`last`、
+`reverse`、`abs`、`string`、`capitalize`、`title`、`wordcount`、`sum`、
+`min`、`max`、`unique`、`sort`、`keys`、`values` 和 `items`；内置函数包括
+`range`、`list`、`dict` 与 `namespace`。
+
+## 安全与资源限制
+
+渲染 HTML 时应开启 autoescape。`escape` 会实际编码不安全文本并返回安全字符串；
+`safe` 只能用于可信 HTML。
+
+`RenderOptions` 可以配置严格未定义变量、空白策略、fuel、解析/渲染/include 深度、
+UTF-8 输出/源码字节上限、有界缓存和 `range` 最大分配。模板名拒绝绝对路径、
+盘符路径和 `..`；include 与继承循环会被拒绝。
+
+`with_sandbox(true)` 会强制 autoescape、拒绝 `safe`，并默认禁止用户扩展；
+经过审计的扩展可用 `allow_extension_in_sandbox` 逐个放行。loader 和获准回调仍是
+可信宿主代码，完全不可信模板还需要进程或容器隔离。
+
+`CompiledTemplate::render_to` 可把输出片段直接写入回调，不构造完整结果字符串。
+
+## 验证
+
+```bash
+moon fmt --check
+moon check --target all --deny-warn
+moon test --target all --deny-warn
+moon bench --target native --release --deny-warn
+```
+
+详细信息参见[兼容矩阵](docs/COMPATIBILITY.md)、
+[0.2 迁移指南](docs/MIGRATION_0.2.md)和[性能报告](docs/PERFORMANCE.md)。
+
+## 许可证
+
+Apache-2.0。
