@@ -7,13 +7,8 @@ uses an `Environment` registry, accepts any `ToJson` value, caches compiled
 templates, and runs on wasm, wasm-gc, JavaScript, and native targets.
 
 ## Install
-
-The command below becomes valid after the `0.2.0` release candidate is
-published to mooncakes.io. The repository itself is currently the source of
-truth for the unreleased version.
-
 ```bash
-moon add ZSeanYves/moonjinja@0.2.0
+moon add ZSeanYves/moonjinja@0.2.1
 ```
 
 Add the package to `moon.pkg`:

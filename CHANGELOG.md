@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - 2026-07-22
+## 0.2.1 - 2026-07-22
 
 - Replace the public lexer/parser facade with `Environment`, `CompiledTemplate`,
   `RenderOptions`, and native `ToJson` rendering.

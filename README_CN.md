@@ -8,10 +8,8 @@ MoonJinja 是面向 MoonBit 的运行时 Jinja 风格模板引擎。0.2 版本�
 
 ## 安装
 
-下列命令需等待 `0.2.0` 发布到 mooncakes.io 后使用；发布前以本仓库源码为准。
-
 ```bash
-moon add ZSeanYves/moonjinja@0.2.0
+moon add ZSeanYves/moonjinja@0.2.1
 ```
 
 在应用包的 `moon.pkg` 中导入：
