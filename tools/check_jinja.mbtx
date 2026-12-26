@@ -106,7 +106,16 @@ fn main {
     }
     @fs.write_text(root + "/context.json", data.stringify())
     @fs.write_text(root + "/test.j2", source)
-    let args = ["--strict"]
+    let args = []
+    if !(row is { "strict": false, .. }) {
+      args.push("--strict")
+    }
+    if row is { "trim_blocks": true, .. } {
+      args.push("--trim-blocks")
+    }
+    if row is { "lstrip_blocks": true, .. } {
+      args.push("--lstrip-blocks")
+    }
     if @json.from_json(esc) {
       args.push("--autoescape")
     }

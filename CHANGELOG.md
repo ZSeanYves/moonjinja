@@ -2,14 +2,26 @@
 
 ## Unreleased
 
+- Render inline with `render`, `env.render_string` or `env.from_string`.
+  Register global data with `add_global`. Use `RenderOptions::jinja()` to
+  opt into permissive undefined values and strip one trailing newline.
+- Resolve dynamic parents, imports and include lists. `set_optional_loader`
+  distinguishes missing templates from loading errors for `select_template`
+  and `ignore missing`. Support scoped and required blocks.
+- Support recursive loops, neighboring items, `loop.changed`, tuple unpacking,
+  macro arguments and call expansion, common string and sequence methods,
+  and fixed-point percent formatting. Preserve source offsets during trimming.
+- Reduce compilation and rendering allocations by reusing built-in definitions,
+  indexing blocks during parsing and resolving loop fields on demand.
+
 - Add the remaining 19 Jinja filter names, the `callable` test and the
   `cycler`, `joiner` and `lipsum` globals. Check all three Jinja 3.1.6
   registries against successful template calls. Decode HTML entities with
   `Arcelyth/html_escape@0.3.6`.
 - **Source compatibility**. Extensions that match every `Value` variant must
   handle `ObjectValue(TemplateObject)`. It represents helper objects, callable
-  references and tuple pairs. Map items now display as tuples. A dot lookup
-  prefers map methods, so use brackets for keys named items, keys or values.
+  references and tuples. Map items now display as tuples. A dot lookup
+  prefers map methods, so use brackets for keys named items, keys, values or get.
 
 - **Output changes** affect booleans, nulls, integral floats, lists, maps,
   HTML quotes, safe-string concatenation, case-insensitive ordering and unique.

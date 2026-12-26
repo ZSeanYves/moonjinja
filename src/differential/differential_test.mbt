@@ -43,6 +43,9 @@ struct Fixture {
   error : String?
   context : Json?
   spelling : String?
+  strict : Bool?
+  trim_blocks : Bool?
+  lstrip_blocks : Bool?
 }
 
 ///|
@@ -81,11 +84,15 @@ test "Jinja exact output and typed rejection, buffered and streaming" {
       let label = "\{sample.group} #\{sample.id} stream=\{stream} "
       let env = @moonjinja.Environment::new()
       env.set_options(
-        @moonjinja.RenderOptions::default().with_autoescape(sample.autoescape),
+        @moonjinja.RenderOptions::default()
+        .with_autoescape(sample.autoescape)
+        .with_strict_undefined(sample.strict.unwrap_or(true))
+        .with_whitespace_control(
+          sample.trim_blocks.unwrap_or(false),
+          sample.lstrip_blocks.unwrap_or(false),
+        ),
       )
-      for name, source in corpus.templates {
-        env.add_template(name, source)
-      }
+      env.set_optional_loader(name => Ok(corpus.templates.get(name)))
       let ctx = sample.context.unwrap_or(corpus.context)
       try compare_case(env, sample, ctx, stream) catch {
         error => {
@@ -112,7 +119,10 @@ test "Jinja exact output and typed rejection, buffered and streaming" {
               error.message().contains("Invalid truncate arguments")
             Some("TemplateRuntimeError") =>
               error.stage() == Render &&
-              error.message().contains("Unknown test")
+              (
+                error.message().contains("Unknown test") ||
+                error.message().contains("Required block not overridden")
+              )
             Some("ZeroDivisionError") =>
               error.stage() == Render && error.message().contains("zero")
             Some("TemplateSyntaxError") =>

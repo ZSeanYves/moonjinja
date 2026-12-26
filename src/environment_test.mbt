@@ -741,7 +741,7 @@ test "whitespace: environment controls do not rewrite raw contents" {
   )
   assert_eq(
     environment.render("raw-environment.html", Json::empty_object()),
-    "  {% if true %}\nX\nafter",
+    "\n  {% if true %}\nX\nafter",
   )
 }
 

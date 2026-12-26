@@ -99,6 +99,9 @@ fn strip_tags(text : String) -> String {
 
 ///|
 fn normalize_lines(text : String) -> String {
+  if !text.contains("\r") {
+    return text
+  }
   text.replace_all(old="\r\n", new="\n").replace_all(old="\r", new="\n")
 }
 

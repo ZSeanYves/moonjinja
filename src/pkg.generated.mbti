@@ -7,6 +7,7 @@ import {
 }
 
 // Values
+pub fn[T : @json.ToJson] render(String, T, options? : RenderOptions) -> String raise JinjaError
 
 // Errors
 pub(all) suberror JinjaError {
@@ -17,6 +18,7 @@ pub(all) suberror JinjaError {
 pub fn JinjaError::diagnostic(Self) -> ErrorDiagnostic
 pub fn JinjaError::message(Self) -> String
 pub fn JinjaError::stage(Self) -> ErrorStage
+pub impl Show for JinjaError
 
 // Types and methods
 type CompiledTemplate
@@ -31,6 +33,7 @@ pub fn Environment::add_context_function(Self, String, (ExtensionContext, Array[
 pub fn Environment::add_context_test(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Bool, String]) -> Unit
 pub fn Environment::add_filter(Self, String, (Value, Array[Value]) -> Result[Value, String]) -> Unit
 pub fn Environment::add_function(Self, String, (Array[Value]) -> Result[Value, String]) -> Unit
+pub fn[T : @json.ToJson] Environment::add_global(Self, String, T) -> Unit raise JinjaError
 pub fn Environment::add_template(Self, String, String) -> Unit raise JinjaError
 pub fn Environment::add_test(Self, String, (Value, Array[Value]) -> Result[Bool, String]) -> Unit
 pub fn Environment::allow_extension_in_sandbox(Self, String) -> Unit
@@ -39,16 +42,21 @@ pub fn Environment::allow_function_in_sandbox(Self, String) -> Unit
 pub fn Environment::allow_test_in_sandbox(Self, String) -> Unit
 pub fn Environment::clear_autoescape_callback(Self) -> Unit
 pub fn Environment::clear_cache(Self) -> Unit
+pub fn Environment::from_string(Self, String) -> CompiledTemplate raise JinjaError
 pub fn Environment::get_template(Self, String) -> CompiledTemplate raise JinjaError
-pub fn Environment::new() -> Self
+pub fn Environment::new(options? : RenderOptions) -> Self
 pub fn Environment::reload_template(Self, String) -> Unit
 pub fn Environment::remove_filter(Self, String) -> Unit
 pub fn Environment::remove_function(Self, String) -> Unit
+pub fn Environment::remove_global(Self, String) -> Unit
 pub fn Environment::remove_template(Self, String) -> Unit
 pub fn Environment::remove_test(Self, String) -> Unit
 pub fn[T : @json.ToJson] Environment::render(Self, String, T) -> String raise JinjaError
+pub fn[T : @json.ToJson] Environment::render_string(Self, String, T) -> String raise JinjaError
+pub fn Environment::select_template(Self, Array[String]) -> CompiledTemplate raise JinjaError
 pub fn Environment::set_autoescape_callback(Self, (String) -> Bool) -> Unit
 pub fn Environment::set_loader(Self, (String) -> Result[String, String]) -> Unit
+pub fn Environment::set_optional_loader(Self, (String) -> Result[String?, String]) -> Unit
 pub fn Environment::set_options(Self, RenderOptions) -> Unit
 pub fn Environment::set_versioned_loader(Self, (String) -> Result[(String, String), String]) -> Unit
 
@@ -73,10 +81,12 @@ pub fn ExtensionContext::template_name(Self) -> String
 
 type RenderOptions
 pub fn RenderOptions::default() -> Self
+pub fn RenderOptions::jinja() -> Self
 pub fn RenderOptions::with_autoescape(Self, Bool) -> Self
 pub fn RenderOptions::with_cache_capacity(Self, Int32) -> Self
 pub fn RenderOptions::with_compile_limits(Self, Int32, Int32) -> Self
 pub fn RenderOptions::with_features(Self, Bool, Bool, Bool) -> Self
+pub fn RenderOptions::with_keep_trailing_newline(Self, Bool) -> Self
 pub fn RenderOptions::with_limits(Self, Int32, Int32, Int32) -> Self
 pub fn RenderOptions::with_sandbox(Self, Bool) -> Self
 pub fn RenderOptions::with_strict_undefined(Self, Bool) -> Self

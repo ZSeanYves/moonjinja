@@ -38,41 +38,6 @@ fn change_case(text : String, upper : Bool) -> String {
 }
 
 ///|
-fn builtin_upper(value : Value, _args : Array[Value]) -> Value raise JinjaError {
-  match value {
-    StrValue(text) => StrValue(change_case(text, true))
-    SafeStr(text) => SafeStr(change_case(text, true))
-    _ => raise RenderError("upper expects a string")
-  }
-}
-
-///|
-fn builtin_lower(value : Value, _args : Array[Value]) -> Value raise JinjaError {
-  match value {
-    StrValue(text) => StrValue(change_case(text, false))
-    SafeStr(text) => SafeStr(change_case(text, false))
-    _ => raise RenderError("lower expects a string")
-  }
-}
-
-///|
-fn builtin_trim(value : Value, args : Array[Value]) -> Value raise JinjaError {
-  guard value.as_string() is Some(text) else {
-    raise RenderError("trim expects a string")
-  }
-  let result = match args[0] {
-    Null => trim_ws(text)
-    StrValue(chars) | SafeStr(chars) => text.trim(chars~).to_owned()
-    _ => raise RenderError("trim expects a string for chars")
-  }
-  if value is SafeStr(_) {
-    SafeStr(result)
-  } else {
-    StrValue(result)
-  }
-}
-
-///|
 fn builtin_split(
   state : EngineState,
   value : Value,
@@ -83,12 +48,7 @@ fn builtin_split(
     !separator.is_empty() else {
     raise RenderError("split expects a string and a non-empty separator")
   }
-  let result = []
-  for part in text.split(separator) {
-    state.consume(1)
-    result.push(Value::StrValue(part.to_owned()))
-  }
-  ListValue(result)
+  split_text(state, value, text, Some(separator), -1)
 }
 
 ///|
@@ -98,7 +58,8 @@ fn builtin_length(
 ) -> Value raise JinjaError {
   match value {
     StrValue(text) | SafeStr(text) => IntValue(text.char_length())
-    ObjectValue(Pair(_, _, _)) => IntValue(2)
+    Undefined | ObjectValue(SilentUndefined) => IntValue(0)
+    ObjectValue(Tuple(items, _)) => IntValue(items.length())
     ListValue(items) => IntValue(items.length())
     MapValue(entries) => IntValue(entries.length())
     _ => raise RenderError("length expects a string, list, or map")
@@ -107,7 +68,8 @@ fn builtin_length(
 
 ///|
 fn builtin_default(value : Value, args : Array[Value]) -> Value {
-  if value is Undefined || (is_truthy(args[1]) && !is_truthy(value)) {
+  if value is (Undefined | ObjectValue(SilentUndefined)) ||
+    (is_truthy(args[1]) && !is_truthy(value)) {
     args[0]
   } else {
     value
@@ -115,32 +77,18 @@ fn builtin_default(value : Value, args : Array[Value]) -> Value {
 }
 
 ///|
-fn builtin_capitalize(
-  value : Value,
-  _args : Array[Value],
-) -> Value raise JinjaError {
-  guard value.as_string() is Some(text) else {
-    raise RenderError("capitalize expects a string")
-  }
-  let chars = text.to_array()
-  if chars.is_empty() {
-    return StrValue("")
-  }
-  StrValue(
-    @ucd.to_titlecase(chars[0]) +
-    change_case(String::from_array(chars[1:].to_owned()), false),
-  )
+fn builtin_capitalize(text : String) -> String {
+  guard text.get_char(0) is Some(first) else { return text }
+  let start = if first.to_int() > 0xffff { 2 } else { 1 }
+  @ucd.to_titlecase(first) + change_case(text[start:].to_owned(), false)
 }
 
 ///|
-fn builtin_title(value : Value, _args : Array[Value]) -> Value raise JinjaError {
-  guard value.as_string() is Some(text) else {
-    raise RenderError("title expects a string")
-  }
+fn builtin_title(text : String) -> String {
   let output = StringBuilder()
   let mut start_word = true
   for char in text {
-    if char == ' ' || char == '\t' || char == '\n' || char == '-' || char == '_' {
+    if char.is_whitespace() || char is ('-' | '(' | '{' | '[' | '<') {
       output.write_char(char)
       start_word = true
     } else {
@@ -154,17 +102,11 @@ fn builtin_title(value : Value, _args : Array[Value]) -> Value raise JinjaError 
       start_word = false
     }
   }
-  StrValue(output.to_string())
+  output.to_string()
 }
 
 ///|
-fn builtin_wordcount(
-  value : Value,
-  _args : Array[Value],
-) -> Value raise JinjaError {
-  guard value.as_string() is Some(text) else {
-    raise RenderError("wordcount expects a string")
-  }
+fn builtin_wordcount(text : String) -> Int32 {
   let mut count = 0
   let mut in_word = false
   for char in text {
@@ -175,7 +117,7 @@ fn builtin_wordcount(
       in_word = true
     }
   }
-  IntValue(count)
+  count
 }
 
 ///|
@@ -188,7 +130,7 @@ fn builtin_map_entries(value : Value, mode : String) -> Value raise JinjaError {
     match mode {
       "keys" => result.push(StrValue(key))
       "values" => result.push(item)
-      _ => result.push(ObjectValue(Pair(StrValue(key), item, false)))
+      _ => result.push(ObjectValue(Tuple([StrValue(key), item], false)))
     }
   }
   ListValue(result)
@@ -199,17 +141,14 @@ fn builtin_replace(
   state : EngineState,
   value : Value,
   args : Array[Value],
+  markup : Bool,
 ) -> Value raise JinjaError {
-  guard args is [old, new, count] && value.as_string() is Some(_) else {
-    raise RenderError("replace expects a string, old and new")
-  }
+  let (old, new, count) = (args[0], args[1], args[2])
   let mut remaining = match count {
     Null => -1
     IntValue(n) => n
     _ => raise RenderError("Expected integer count")
   }
-  let markup = state.options.autoescape &&
-    (value is SafeStr(_) || new is SafeStr(_) || old is SafeStr(_))
   let limit = state.options.max_output_size
   let text = render_text(value, markup, limit)
   let replacement = render_text(new, markup, limit)
@@ -250,8 +189,8 @@ fn builtin_replace(
 fn builtin_first(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
     StrValue(_) | SafeStr(_) => lookup(value, IntValue(0))
-    ObjectValue(Pair(first, _, _)) | ListValue([first, ..]) => first
-    ListValue([]) => Undefined
+    ObjectValue(Tuple(items, _)) | ListValue(items) =>
+      items.get(0).unwrap_or(Undefined)
     _ => raise RenderError("first expects a list")
   }
 }
@@ -260,8 +199,7 @@ fn builtin_first(value : Value, _args : Array[Value]) -> Value raise JinjaError 
 fn builtin_last(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
     StrValue(_) | SafeStr(_) => lookup(value, IntValue(-1))
-    ObjectValue(Pair(_, last, _)) => last
-    ListValue(items) =>
+    ObjectValue(Tuple(items, _)) | ListValue(items) =>
       match items.last() {
         Some(last) => last
         None => Undefined
@@ -276,8 +214,7 @@ fn builtin_reverse(
   _args : Array[Value],
 ) -> Value raise JinjaError {
   match value {
-    ObjectValue(Pair(a, b, _)) => ListValue([b, a])
-    ListValue(items) => ListValue(items.rev())
+    ObjectValue(Tuple(items, _)) | ListValue(items) => ListValue(items.rev())
     StrValue(text) => StrValue(String::from_array(text.to_array().rev()))
     SafeStr(text) => SafeStr(String::from_array(text.to_array().rev()))
     _ => raise RenderError("reverse expects a list")
@@ -313,20 +250,23 @@ fn builtin_range(
   if step == 0 {
     raise RenderError("range step cannot be zero")
   }
-  let result : Array[Value] = []
-  let end = stop.to_int64()
+  // Widen before subtracting: the distance can span the entire Int32 domain.
   let stride = step.to_int64()
-  // The first position beyond the endpoint may be outside Int32.
-  for current = start.to_int64()
-      (if step > 0 { current < end } else { current > end })
-      current = current + stride {
-    if result.length() >= state.options.max_range_size {
-      raise RenderError("range exceeds the configured item limit")
-    }
-    state.consume(1)
-    result.push(IntValue(current.to_int()))
+  let first = start.to_int64()
+  let delta = stop.to_int64() - first
+  if delta == 0 || (delta < 0) != (stride < 0) {
+    return ListValue([])
   }
-  ListValue(result)
+  let count = 1L + (delta.abs() - 1L) / stride.abs()
+  if count > state.options.max_range_size.to_int64() {
+    raise RenderError("range exceeds the configured item limit")
+  }
+  state.consume(count.to_int())
+  ListValue(
+    Array::makei(count.to_int(), i => {
+      Value::IntValue((first + stride * i.to_int64()).to_int())
+    }),
+  )
 }
 
 ///|
@@ -352,13 +292,27 @@ fn Environment::install_builtins(self : Environment) -> Unit {
         [] => kwargs
         [MapValue(entries)] => {
           state.consume(entries.length())
-          let result = entries.copy()
-          for key, item in kwargs {
-            result[key] = item
+          entries.copy()
+        }
+        [pairs] => {
+          let result = Map([])
+          for pair in iterable_items(pairs, state) {
+            state.consume(1)
+            guard iterable_items(pair, state) is [key, value] &&
+              key.as_string() is Some(k) else {
+              raise RenderError(name + " expects pairs with string keys")
+            }
+            result[k] = value
           }
           result
         }
-        _ => raise RenderError(name + " expects zero arguments or one map")
+        _ =>
+          raise RenderError(name + " expects at most one positional argument")
+      }
+      if !args.is_empty() {
+        for key, item in kwargs {
+          fields[key] = item
+        }
       }
       if name == "namespace" {
         state.namespaces.push(fields)
@@ -390,9 +344,16 @@ fn Environment::install_tests(self : Environment) -> Unit {
         "callable" =>
           value
           is (Undefined
-          | ObjectValue(FunctionRef(_) | Joiner(_, _) | Method(_, _)))
-        "defined" => !(value is Undefined)
-        "undefined" => value is Undefined
+          | ObjectValue(SilentUndefined)
+          | ObjectValue(
+            FunctionRef(_)
+            | Joiner(_, _)
+            | Method(_, _)
+            | Loop(_, _)
+            | Macro(_),
+          ))
+        "defined" => !(value is (Undefined | ObjectValue(SilentUndefined)))
+        "undefined" => value is (Undefined | ObjectValue(SilentUndefined))
         "none" => value is Null
         "boolean" => value is BoolValue(_)
         "true" => value is BoolValue(true)
@@ -408,14 +369,11 @@ fn Environment::install_tests(self : Environment) -> Unit {
           | ListValue(_)
           | SafeStr(_)
           | StrValue(_)
-          | ObjectValue(Pair(_, _, _)))
+          | ObjectValue(Tuple(_, _)))
         "escaped" => value is SafeStr(_)
         "lower" | "upper" => {
           let text = render_text(value, false, state.options.max_output_size)
-          let lower = change_case(text, false)
-          let upper = change_case(text, true)
-          lower != upper &&
-          text == (if name == "lower" { lower } else { upper })
+          case_test(text, name == "upper")
         }
         "filter" =>
           value.as_string() is Some(key) &&

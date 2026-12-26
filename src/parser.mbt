@@ -6,6 +6,7 @@
 priv struct Cursor {
   mut val : Int32
   spans : Array[SourceSpan]
+  mut usage : MacroUsage?
 }
 
 ///|
@@ -16,8 +17,15 @@ priv struct VarPath {
 ///|
 priv struct Call {
   name : String
-  args : Array[Expr]
-  kwargs : Map[String, Expr]
+  args : Array[Argument]
+}
+
+///|
+priv enum Argument {
+  Positional(Expr)
+  Named(String, Expr)
+  Spread(Expr)
+  SpreadKeywords(Expr)
 }
 
 ///|
@@ -81,10 +89,11 @@ fn precedence(op : BinOp) -> Int32 {
   match op {
     BinOp::Pow => 80
     BinOp::Mul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod => 70
-    BinOp::Add | BinOp::Sub | BinOp::Concat => 60
+    BinOp::Concat => 65
+    BinOp::Add | BinOp::Sub => 60
     BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::In | BinOp::NotIn =>
       50
-    BinOp::Eq | BinOp::Ne => 40
+    BinOp::Eq | BinOp::Ne => 50
     BinOp::And => 30
     BinOp::Or => 20
   }
@@ -100,12 +109,44 @@ priv enum UnOp {
 // ==================== AST ====================
 
 ///|
+priv struct MacroUsage {
+  mut varargs : Bool
+  mut kwargs : Bool
+  mut caller : Bool
+}
+
+///|
+priv struct MacroBody {
+  params : Array[MacroParam]
+  usage : MacroUsage
+  body : Array[Expr]
+}
+
+///|
+priv struct LoopSpec {
+  names : Array[String]
+  iterable : Expr
+  predicate : Expr?
+  body : Array[Expr]
+  else_body : Array[Expr]
+  recursive : Bool
+}
+
+///|
+priv struct BlockSpec {
+  body : Array[Expr]
+  scoped : Bool
+  required : Bool
+}
+
+///|
 priv enum Expr {
-  TextNode(String, Bool, Bool)
-  RawText(String)
+  TextNode(String)
   Var(VarPath)
   Literal(Value)
   ListLiteral(Array[Expr])
+  TupleLiteral(Array[Expr])
+  Unpack(Array[String], Expr)
   MapLiteral(Array[(String, Expr)])
   Unary(UnOp, Expr)
   Binary(Expr, BinOp, Expr)
@@ -114,24 +155,24 @@ priv enum Expr {
   Attribute(Expr, String)
   Slice(Expr, Expr?, Expr?, Expr?)
   Output(Expr, SourceSpan)
-  TestCall(Expr, String, Bool, Array[Expr], Map[String, Expr])
+  TestCall(Expr, String, Bool, Array[Argument])
   FunctionCall(Call)
-  Invoke(Expr, Array[Expr], Map[String, Expr])
+  Invoke(Expr, Array[Argument])
   FilterChain(Expr, Array[Call])
   IfBlock(Expr, Array[Expr], Array[Expr])
-  ForBlock(Array[String], Expr, Expr?, Array[Expr], Array[Expr])
-  IncludeNode(String, Bool, Bool)
-  BlockNode(String, Array[Expr])
+  ForBlock(LoopSpec)
+  IncludeNode(Expr, Bool, Bool)
+  BlockNode(String, BlockSpec)
   SetStmt(String, Expr)
   SetAttribute(String, String, Expr)
   Capture(String?, Array[Call], Array[Expr])
   Autoescape(Expr, Array[Expr])
   WithBlock(Map[String, Expr], Array[Expr])
-  MacroDef(String, Array[MacroParam], Array[Expr])
-  CallBlock(Call, Array[Expr])
-  ImportNode(String, String)
-  FromImportNode(String, Array[String])
-  ExtendsNode(String)
+  MacroDef(String, MacroBody)
+  CallBlock(Call, MacroBody)
+  ImportNode(Expr, String, Bool)
+  FromImportNode(Expr, Array[(String, String)], Bool)
+  ExtendsNode(Expr)
   Break
   Continue
 }
@@ -140,15 +181,17 @@ priv enum Expr {
 
 ///|
 priv struct Template {
-  parent : String?
+  parent : Expr?
   prefix : Array[Expr]
+  setup : Array[Expr]
+  blocks : Map[String, BlockSpec]
   body : Array[Expr]
 }
 
 ///|
 fn is_block_start(t : Token) -> Bool {
   match t {
-    BlockStart(_) => true
+    BlockStart => true
     _ => false
   }
 }
@@ -156,7 +199,7 @@ fn is_block_start(t : Token) -> Bool {
 ///|
 fn is_block_end(t : Token) -> Bool {
   match t {
-    BlockEnd(_) => true
+    BlockEnd => true
     _ => false
   }
 }
@@ -164,7 +207,7 @@ fn is_block_end(t : Token) -> Bool {
 ///|
 fn is_var_end(t : Token) -> Bool {
   match t {
-    VarEnd(_) => true
+    VarEnd => true
     _ => false
   }
 }
@@ -201,13 +244,13 @@ fn parse(
   enable_loop_controls~ : Bool = true,
 ) -> Template raise JinjaError {
   let tokens = stream.tokens
-  let i : Cursor = { val: 0, spans: stream.spans, }
+  let i : Cursor = { val: 0, spans: stream.spans, usage: None, }
   let len = tokens.length()
   try {
     validate_parse_depth(tokens, max_depth, i)
     let tpl = parse_template(tokens, i, len)
     validate_control_flow(tpl.body, 0)
-    validate_unique_blocks(tpl.body, Map([]))
+    validate_unique_blocks(tpl.body, tpl.blocks)
     validate_features(
       tpl, enable_macros, enable_multi_template, enable_loop_controls,
     )
@@ -252,9 +295,9 @@ fn validate_node_features(
 ) -> Unit raise JinjaError {
   for node in nodes {
     match node {
-      MacroDef(_, _, _) | CallBlock(_, _) if !enable_macros =>
+      MacroDef(_, _) | CallBlock(_, _) if !enable_macros =>
         raise ParseError("Macros are disabled")
-      IncludeNode(_, _, _) | ImportNode(_, _) | FromImportNode(_, _) if !enable_multi_template =>
+      IncludeNode(_, _, _) | ImportNode(_, _, _) | FromImportNode(_, _, _) if !enable_multi_template =>
         raise ParseError("Multi-template features are disabled")
       Break | Continue if !enable_loop_controls =>
         raise ParseError("Loop controls are disabled")
@@ -266,7 +309,7 @@ fn validate_node_features(
           else_body, enable_macros, enable_multi_template, enable_loop_controls,
         )
       }
-      ForBlock(_, _, _, body, else_body) => {
+      ForBlock({ body, else_body, .. }) => {
         validate_node_features(
           body, enable_macros, enable_multi_template, enable_loop_controls,
         )
@@ -274,12 +317,12 @@ fn validate_node_features(
           else_body, enable_macros, enable_multi_template, enable_loop_controls,
         )
       }
-      BlockNode(_, body)
+      BlockNode(_, { body, .. })
       | WithBlock(_, body)
       | Capture(_, _, body)
       | Autoescape(_, body)
-      | MacroDef(_, _, body)
-      | CallBlock(_, body) =>
+      | MacroDef(_, { body, .. })
+      | CallBlock(_, { body, .. }) =>
         validate_node_features(
           body, enable_macros, enable_multi_template, enable_loop_controls,
         )
@@ -303,7 +346,7 @@ fn validate_parse_depth(
   let mut depth = 0
   for index, token in tokens {
     match token {
-      BlockStart(_) => {
+      BlockStart => {
         depth = 0
         match peek(tokens, index + 1) {
           Identifier(
@@ -317,7 +360,7 @@ fn validate_parse_depth(
             | "autoescape",
           ) => blocks.push(blocks.last().unwrap_or(0) + 1)
           Identifier("set") if peek(tokens, index + 3)
-            is (BlockEnd(_) | Operator("|")) =>
+            is (BlockEnd | Operator("|")) =>
             blocks.push(blocks.last().unwrap_or(0) + 1)
           Identifier("elif") if !blocks.is_empty() =>
             blocks[blocks.length() - 1] += 1
@@ -335,7 +378,7 @@ fn validate_parse_depth(
           _ => ()
         }
       }
-      VarStart(_) => depth = 0
+      VarStart => depth = 0
       Delimiter('(' | '[' | '{') => {
         // A postfix index or call stays in the tree after its delimiter closes.
         if index > 0 {
@@ -367,14 +410,14 @@ fn parse_template(
   i : Cursor,
   len : Int32,
 ) -> Template raise JinjaError {
-  let mut parent : String? = None
+  let mut parent : Expr? = None
   let parsed = parse_expr_list(tokens, i, len)
   guard peek(tokens, i.val) is EOF else {
     raise ParseError("Unexpected block terminator at template top level")
   }
   let prefix : Array[Expr] = []
   let body : Array[Expr] = []
-  let mut saw_extends = false
+  let setup : Array[Expr] = []
   for node in parsed {
     match node {
       ExtendsNode(name) =>
@@ -382,72 +425,38 @@ fn parse_template(
           Some(_) => raise ParseError("A template can only extend one parent")
           None => {
             parent = Some(name)
-            saw_extends = true
+            prefix.append(body)
           }
         }
       _ => {
-        if !saw_extends ||
+        if parent is Some(_) &&
           node
           is (SetStmt(_, _)
+          | Unpack(_, _)
           | SetAttribute(_, _, _)
           | Capture(Some(_), _, _)
-          | MacroDef(_, _, _)
-          | ImportNode(_, _)
-          | FromImportNode(_, _)) {
-          prefix.push(node)
+          | MacroDef(_, _)
+          | ImportNode(_, _, _)
+          | FromImportNode(_, _, _)) {
+          setup.push(node)
         }
         body.push(node)
       }
     }
   }
-  if parent is None {
-    prefix.clear()
-  }
-  // Template 是 struct；用记录字面量的“具名”写法，避免字段顺序陷阱
-  let tpl : Template = { parent, prefix, body, }
-  return tpl
+  { parent, prefix, setup, body, blocks: Map([]), }
 }
-
-// 只返回 extends 文件名
 
 ///|
 fn parse_extends_header(
   tokens : Array[Token],
   i : Cursor,
-  _len : Int32,
-) -> String raise JinjaError {
-  // 消费 BlockStart
-  match tokens[i.val] {
-    BlockStart(_) => i.val += 1
-    _ => raise ParseError("Expected '{%' before extends")
-  }
-
-  // "extends"
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "extends" {
-        ignore(parse_fail(i, tokens, _len, "Expected 'extends'"))
-      }
-      i.val += 1
-    }
-    _ => ignore(parse_fail(i, tokens, _len, "Expected 'extends'"))
-  }
-
-  // 字面量文件名
-  let filename = match tokens[i.val] {
-    StringLiteral(s) => {
-      i.val += 1
-      s
-    }
-    _ => raise ParseError("Expected file name after 'extends'")
-  }
-
-  // 结束 "%}"（strip/非 strip 都接受）
-  match tokens[i.val] {
-    BlockEnd(_) => i.val += 1
-    _ => raise ParseError("Expected '%}' after extends")
-  }
-  filename
+  len : Int32,
+) -> Expr raise JinjaError {
+  i.val += 2
+  let parent = parse_expr(tokens, i, len)
+  expect_block_end(tokens, i, "Expected '%}' after extends")
+  parent
 }
 
 // ==================== Core Helpers ====================
@@ -496,10 +505,21 @@ fn to_value_from_token_lit(lit : String) -> Value raise JinjaError {
     "false" => BoolValue(false)
     "null" => Null
     _ => {
-      let number = @string.parse_double(lit) catch {
+      if lit.has_prefix("0x") ||
+        lit.has_prefix("0X") ||
+        lit.has_prefix("0o") ||
+        lit.has_prefix("0O") ||
+        lit.has_prefix("0b") ||
+        lit.has_prefix("0B") {
+        let n = @string.parse_int64(lit, radix=0) catch {
+          _ => raise ParseError("Invalid integer literal")
+        }
+        return number_value(n.to_double())
+      }
+      let number = @string.parse_double(lit.replace_all(old="_", new="")[:]) catch {
         _ => raise ParseError("Invalid numeric literal")
       }
-      if lit.contains(".") {
+      if lit.contains(".") || lit.contains("e") || lit.contains("E") {
         DoubleValue(number)
       } else {
         number_value(number)
@@ -535,6 +555,27 @@ fn parse_expr(
 }
 
 ///|
+fn parse_tuple(
+  tokens : Array[Token],
+  i : Cursor,
+  len : Int32,
+) -> Expr raise JinjaError {
+  let first = parse_expr(tokens, i, len)
+  if !is_delim(peek(tokens, i.val), ',') {
+    return first
+  }
+  let fields = [first]
+  while is_delim(peek(tokens, i.val), ',') {
+    i.val += 1
+    if peek(tokens, i.val) is (BlockEnd | VarEnd | Delimiter(')')) {
+      break
+    }
+    fields.push(parse_expr(tokens, i, len))
+  }
+  TupleLiteral(fields)
+}
+
+///|
 fn parse_binary_expr(
   tokens : Array[Token],
   i : Cursor,
@@ -553,9 +594,6 @@ fn parse_binary_expr(
     let tok = peek(tokens, i.val)
     match tok {
       Identifier("is") => {
-        if 50 < min_prec {
-          break
-        }
         i.val += 1
         let negated = match peek(tokens, i.val) {
           Operator("not") => {
@@ -571,12 +609,36 @@ fn parse_binary_expr(
           }
           _ => raise ParseError("Expected test name after 'is'")
         }
-        let (args, kwargs) = if is_delim(peek(tokens, i.val), '(') {
+        let args = if is_delim(peek(tokens, i.val), '(') {
           parse_call_args(tokens, i, len)
         } else {
-          ([], Map([]))
+          match peek(tokens, i.val) {
+            Identifier(
+              "if"
+              | "else"
+              | "is"
+              | "in"
+              | "recursive"
+              | "with"
+              | "without"
+              | "ignore"
+              | "as"
+              | "import",
+            ) => []
+            Identifier(_)
+            | Literal(_)
+            | StringLiteral(_)
+            | Delimiter('[' | '{') =>
+              [Argument::Positional(parse_unary_or_primary(tokens, i, len))]
+            _ => []
+          }
         }
-        left = TestCall(left, name, negated, args, kwargs)
+        left = parse_filters(
+          tokens,
+          i,
+          len,
+          TestCall(left, name, negated, args),
+        )
       }
       Identifier("in") => {
         if 50 < min_prec {
@@ -639,15 +701,17 @@ fn parse_unary_or_primary(
       while true {
         match peek(tokens, i.val) {
           Delimiter('.') => {
-            guard peek(tokens, i.val + 1) is Identifier(key) else {
-              raise ParseError("Expected attribute name")
+            base = match peek(tokens, i.val + 1) {
+              Identifier(key) => Attribute(base, key)
+              Literal(index) if index.iter().all(c => c.is_ascii_digit()) =>
+                Index(base, Literal(to_value_from_token_lit(index)))
+              _ => raise ParseError("Expected attribute name or index")
             }
             i.val += 2
-            base = Attribute(base, key)
           }
           Delimiter('(') => {
-            let (args, kwargs) = parse_call_args(tokens, i, len)
-            base = Invoke(base, args, kwargs)
+            let args = parse_call_args(tokens, i, len)
+            base = Invoke(base, args)
           }
           Delimiter('[') => {
             i.val += 1
@@ -692,46 +756,53 @@ fn parse_call_args(
   tokens : Array[Token],
   i : Cursor,
   len : Int32,
-) -> (Array[Expr], Map[String, Expr]) raise JinjaError {
-  expect_delim(tokens, i, '(', "Expected '(' after filter name")
-  let args : Array[Expr] = []
-  let kwargs : Map[String, Expr] = Map([])
-  let mut saw_keyword = false
-  // 空实参 ()
-  if is_delim(peek(tokens, i.val), ')') {
-    i.val += 1
-    return (args, kwargs)
-  }
-  while true {
+) -> Array[Argument] raise JinjaError {
+  expect_delim(tokens, i, '(', "Expected '(' before arguments")
+  let args = []
+  let names : @hashset.HashSet[String] = @hashset.HashSet([])
+  let mut spread = false
+  let mut keywords = false
+  while !is_delim(peek(tokens, i.val), ')') {
+    if keywords {
+      raise ParseError("No arguments may follow **kwargs")
+    }
     match (peek(tokens, i.val), peek(tokens, i.val + 1)) {
+      (Operator("*"), _) => {
+        if spread {
+          raise ParseError("Duplicate argument expansion")
+        }
+        spread = true
+        i.val += 1
+        args.push(Argument::Spread(parse_expr(tokens, i, len)))
+      }
+      (Operator("**"), _) => {
+        keywords = true
+        i.val += 1
+        args.push(SpreadKeywords(parse_expr(tokens, i, len)))
+      }
       (Identifier(name), Operator("=")) => {
-        if kwargs.contains(name) {
+        if !names.insert_and_check(name) {
           raise ParseError("Duplicate keyword argument: " + name)
         }
         i.val += 2
-        kwargs[name] = parse_expr(tokens, i, len)
-        saw_keyword = true
+        args.push(Named(name, parse_expr(tokens, i, len)))
       }
       _ => {
-        if saw_keyword {
+        if spread || !names.is_empty() {
           raise ParseError(
-            "Positional arguments cannot follow keyword arguments",
+            "Positional arguments cannot follow keyword arguments or *args",
           )
         }
-        args.push(parse_expr(tokens, i, len))
+        args.push(Positional(parse_expr(tokens, i, len)))
       }
     }
-    if is_delim(peek(tokens, i.val), ',') {
-      i.val += 1
-      if is_delim(peek(tokens, i.val), ')') {
-        break
-      }
-      continue
+    if !is_delim(peek(tokens, i.val), ',') {
+      break
     }
-    break
+    i.val += 1
   }
   expect_delim(tokens, i, ')', "Expected ')' to close argument list")
-  (args, kwargs)
+  args
 }
 
 ///|
@@ -745,8 +816,8 @@ fn parse_filters(
   while peek(tokens, i.val) is Operator("|") {
     value = FilterChain(value, parse_filter_calls(tokens, i, len, false))
     while is_delim(peek(tokens, i.val), '(') {
-      let (args, kwargs) = parse_call_args(tokens, i, len)
-      value = Invoke(value, args, kwargs)
+      let args = parse_call_args(tokens, i, len)
+      value = Invoke(value, args)
     }
   }
   value
@@ -768,12 +839,12 @@ fn parse_filter_calls(
       raise ParseError("Expected filter name after '|'")
     }
     i.val += 1
-    let (args, kwargs) = if is_delim(peek(tokens, i.val), '(') {
+    let args = if is_delim(peek(tokens, i.val), '(') {
       parse_call_args(tokens, i, len)
     } else {
-      ([], Map([]))
+      []
     }
-    filters.push({ name, args, kwargs, })
+    filters.push({ name, args, })
   }
   filters
 }
@@ -787,28 +858,8 @@ fn parse_primary(
   let tok = peek(tokens, i.val)
   match tok {
     Text(s) => {
-      let strip_left = if i.val > 0 {
-        match tokens[i.val - 1] {
-          VarEnd(true) | BlockEnd(true) => true // ← 左边看 End(true)
-          _ => false
-        }
-      } else {
-        false
-      }
-      let strip_right = if i.val + 1 < len {
-        match tokens[i.val + 1] {
-          VarStart(true) | BlockStart(true) => true // ← 右边看 Start(true)
-          _ => false
-        }
-      } else {
-        false
-      }
       i.val += 1
-      Expr::TextNode(s, strip_left, strip_right)
-    }
-    Raw(s) => {
-      i.val += 1
-      Expr::RawText(s)
+      TextNode(s)
     }
     Identifier("none" | "None") => {
       i.val += 1
@@ -819,6 +870,14 @@ fn parse_primary(
       Literal(BoolValue(flag == "True"))
     }
     Identifier(first) => {
+      if i.usage is Some(usage) {
+        match first {
+          "caller" => usage.caller = true
+          "varargs" => usage.varargs = true
+          "kwargs" => usage.kwargs = true
+          _ => ()
+        }
+      }
       i.val += 1
       let parts : Array[String] = []
       parts.push(first)
@@ -830,14 +889,14 @@ fn parse_primary(
               parts.push(seg)
               continue
             }
-            _ => raise ParseError("Expected identifier after '.'")
+            _ => break
           }
         }
         break
       }
       if is_delim(peek(tokens, i.val), '(') {
-        let (args, kwargs) = parse_call_args(tokens, i, len)
-        return Expr::FunctionCall({ name: parts.join("."), args, kwargs, })
+        let args = parse_call_args(tokens, i, len)
+        return Expr::FunctionCall({ name: parts.join("."), args, })
       }
       let a : VarPath = { parts, }
       Expr::Var(a)
@@ -849,6 +908,15 @@ fn parse_primary(
     }
     StringLiteral(value) => {
       i.val += 1
+      if peek(tokens, i.val) is StringLiteral(_) {
+        let out = StringBuilder()
+        out.write_string(value)
+        while peek(tokens, i.val) is StringLiteral(next) {
+          out.write_string(next)
+          i.val += 1
+        }
+        return Literal(StrValue(out.to_string()))
+      }
       Expr::Literal(StrValue(value))
     }
     Delimiter('[') => {
@@ -895,7 +963,11 @@ fn parse_primary(
     }
     Delimiter('(') => {
       i.val += 1
-      let e = parse_expr(tokens, i, len)
+      let e = if is_delim(peek(tokens, i.val), ')') {
+        Expr::TupleLiteral([])
+      } else {
+        parse_tuple(tokens, i, len)
+      }
       expect_delim(tokens, i, ')', "Expected ')'")
       e
     }
@@ -925,10 +997,10 @@ fn parse_expr_list(
     let cur = tokens[i.val]
     match cur {
       EOF => return out
-      VarStart(_) => {
+      VarStart => {
         let start = i.spans[i.val]
         i.val += 1
-        let e = parse_expr(tokens, i, len)
+        let e = parse_tuple(tokens, i, len)
         if i.val >= len || !is_var_end(tokens[i.val]) {
           raise ParseError("Expected '}}' to close variable tag")
         }
@@ -943,7 +1015,7 @@ fn parse_expr_list(
           }),
         )
       }
-      BlockStart(_) => {
+      BlockStart => {
         // lookahead：这些交给外层块解析器处理
         if i.val + 1 < len {
           match tokens[i.val + 1] {
@@ -1008,7 +1080,7 @@ fn parse_expr_list(
             } else if id == "extends" {
               out.push(ExtendsNode(parse_extends_header(tokens, i, len)))
             } else if id == "break" {
-              // 期望：BlockStart(_), Identifier("break"), BlockEnd(_)
+              // 期望：BlockStart, Identifier("break"), BlockEnd
               i.val += 1 // {%
               i.val += 1 // break
               if i.val >= len || !is_block_end(tokens[i.val]) {
@@ -1049,7 +1121,7 @@ fn parse_if_block(
 ) -> Expr raise JinjaError {
   // 进入 "{% if"
   match tokens[i.val] {
-    BlockStart(_) => i.val += 1
+    BlockStart => i.val += 1
     _ => ignore(parse_fail(i, tokens, len, "Expected '{%' before if"))
   }
   match tokens[i.val] {
@@ -1071,7 +1143,7 @@ fn parse_if_block(
 
   // 结束：endif
   match tokens[i.val] {
-    BlockStart(_) => i.val += 1
+    BlockStart => i.val += 1
     _ => ignore(parse_fail(i, tokens, len, "Expected '{%' before endif"))
   }
   match tokens[i.val] {
@@ -1124,35 +1196,21 @@ fn parse_if_remainder(
 }
 
 ///|
-fn parse_for_block(
+fn parse_targets(
   tokens : Array[Token],
   i : Cursor,
-  len : Int32,
-) -> Expr raise JinjaError {
-  match tokens[i.val] {
-    BlockStart(_) => i.val += 1
-    _ => ignore(parse_fail(i, tokens, len, "Expected '{%' before for"))
-  }
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "for" {
-        ignore(parse_fail(i, tokens, len, "Expected 'for'"))
-      }
-      i.val += 1
-    }
-    _ => ignore(parse_fail(i, tokens, len, "Expected 'for'"))
-  }
-  let names = []
+) -> Array[String] raise JinjaError {
   let grouped = is_delim(peek(tokens, i.val), '(')
   if grouped {
     i.val += 1
   }
+  let names = []
   while true {
     guard peek(tokens, i.val) is Identifier(name) else {
-      raise ParseError("Expected loop variable")
+      raise ParseError("Expected variable name")
     }
-    if name == "loop" {
-      raise ParseError("Cannot assign to loop")
+    if name is ("True" | "False" | "None" | "none") {
+      raise ParseError("Cannot assign to " + name)
     }
     names.push(name)
     i.val += 1
@@ -1164,6 +1222,32 @@ fn parse_for_block(
   if grouped {
     expect_delim(tokens, i, ')', "Expected closing parenthesis")
   }
+  names
+}
+
+///|
+fn parse_for_block(
+  tokens : Array[Token],
+  i : Cursor,
+  len : Int32,
+) -> Expr raise JinjaError {
+  match tokens[i.val] {
+    BlockStart => i.val += 1
+    _ => ignore(parse_fail(i, tokens, len, "Expected '{%' before for"))
+  }
+  match tokens[i.val] {
+    Identifier(id) => {
+      if id != "for" {
+        ignore(parse_fail(i, tokens, len, "Expected 'for'"))
+      }
+      i.val += 1
+    }
+    _ => ignore(parse_fail(i, tokens, len, "Expected 'for'"))
+  }
+  let names = parse_targets(tokens, i)
+  if names.contains("loop") {
+    raise ParseError("Cannot assign to loop")
+  }
   guard peek(tokens, i.val) is Identifier("in") else {
     raise ParseError("Expected 'in' in for")
   }
@@ -1174,6 +1258,10 @@ fn parse_for_block(
     Some(parse_expr(tokens, i, len))
   } else {
     None
+  }
+  let recursive = peek(tokens, i.val) is Identifier("recursive")
+  if recursive {
+    i.val += 1
   }
   if i.val >= len || !is_block_end(tokens[i.val]) {
     ignore(parse_fail(i, tokens, len, "Expected '%}' after for header"))
@@ -1198,7 +1286,7 @@ fn parse_for_block(
 
   // "{% endfor %}"
   match tokens[i.val] {
-    BlockStart(_) => i.val += 1
+    BlockStart => i.val += 1
     _ => ignore(parse_fail(i, tokens, len, "Expected '{%' before endfor"))
   }
   match tokens[i.val] {
@@ -1214,35 +1302,33 @@ fn parse_for_block(
     ignore(parse_fail(i, tokens, len, "Expected '%}' after endfor"))
   }
   i.val += 1
-  Expr::ForBlock(names, iterable, predicate, body, else_body)
+  ForBlock({ names, iterable, predicate, body, else_body, recursive, })
+}
+
+///|
+fn parse_context_flag(
+  tokens : Array[Token],
+  i : Cursor,
+  default : Bool,
+) -> Bool raise JinjaError {
+  guard peek(tokens, i.val) is Identifier("with" | "without" as mode) else {
+    return default
+  }
+  guard peek(tokens, i.val + 1) is Identifier("context") else {
+    raise ParseError("Expected 'context' after " + mode)
+  }
+  i.val += 2
+  mode == "with"
 }
 
 ///|
 fn parse_include(
   tokens : Array[Token],
   i : Cursor,
-  _len : Int32,
+  len : Int32,
 ) -> Expr raise JinjaError {
-  match tokens[i.val] {
-    BlockStart(_) => i.val += 1
-    _ => raise ParseError("Expected '{%' before include")
-  }
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "include" {
-        raise ParseError("Expected 'include'")
-      }
-      i.val += 1
-    }
-    _ => raise ParseError("Expected 'include'")
-  }
-  let filename = match tokens[i.val] {
-    StringLiteral(s) => {
-      i.val += 1
-      s
-    }
-    _ => raise ParseError("Expected filename in include")
-  }
+  i.val += 2
+  let filename = parse_expr(tokens, i, len)
   let optional = peek(tokens, i.val) is Identifier("ignore")
   if optional {
     guard peek(tokens, i.val + 1) is Identifier("missing") else {
@@ -1250,29 +1336,8 @@ fn parse_include(
     }
     i.val += 2
   }
-  let mut with_context = true
-  match peek(tokens, i.val) {
-    Identifier("without") => {
-      i.val += 1
-      match peek(tokens, i.val) {
-        Identifier("context") => i.val += 1
-        _ => raise ParseError("Expected 'context' after 'without'")
-      }
-      with_context = false
-    }
-    Identifier("with") => {
-      i.val += 1
-      match peek(tokens, i.val) {
-        Identifier("context") => i.val += 1
-        _ => raise ParseError("Expected 'context' after 'with'")
-      }
-    }
-    _ => ()
-  }
-  match tokens[i.val] {
-    BlockEnd(_) => i.val += 1
-    _ => raise ParseError("Expected '%}' after include")
-  }
+  let with_context = parse_context_flag(tokens, i, true)
+  expect_block_end(tokens, i, "Expected '%}' after include")
   Expr::IncludeNode(filename, with_context, optional)
 }
 
@@ -1282,49 +1347,29 @@ fn parse_block(
   i : Cursor,
   len : Int32,
 ) -> Expr raise JinjaError {
-  match tokens[i.val] {
-    BlockStart(_) => i.val += 1
-    _ => raise ParseError("Expected '{%' before block")
-  }
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "block" {
-        raise ParseError("Expected 'block'")
-      }
-      i.val += 1
-    }
-    _ => raise ParseError("Expected 'block'")
-  }
-  let name = match tokens[i.val] {
-    Identifier(n) => {
-      i.val += 1
-      n
-    }
-    _ => raise ParseError("Expected block name")
-  }
-  if i.val >= len || !is_block_end(tokens[i.val]) {
-    raise ParseError("Expected '%}' after block")
+  i.val += 2
+  guard peek(tokens, i.val) is Identifier(name) else {
+    raise ParseError("Expected block name")
   }
   i.val += 1
+  let scoped = peek(tokens, i.val) is Identifier("scoped")
+  if scoped {
+    i.val += 1
+  }
+  let required = peek(tokens, i.val) is Identifier("required")
+  if required {
+    i.val += 1
+  }
+  expect_block_end(tokens, i, "Expected '%}' after block")
   let body = parse_expr_list(tokens, i, len)
-  match tokens[i.val] {
-    BlockStart(_) => i.val += 1
-    _ => raise ParseError("Expected '{%' before endblock")
+  if required &&
+    !body.all(node => {
+      node is TextNode(s) && s.iter().all(c => c.is_whitespace())
+    }) {
+    raise ParseError("Required blocks may contain only whitespace or comments")
   }
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "endblock" {
-        raise ParseError("Expected 'endblock'")
-      }
-      i.val += 1
-    }
-    _ => raise ParseError("Expected 'endblock'")
-  }
-  if i.val >= len || !is_block_end(tokens[i.val]) {
-    raise ParseError("Expected '%}' after endblock")
-  }
-  i.val += 1
-  Expr::BlockNode(name, body)
+  parse_end_tag(tokens, i, "endblock", label=name)
+  Expr::BlockNode(name, { body, scoped, required, })
 }
 
 ///|
@@ -1333,27 +1378,19 @@ fn parse_set_block(
   i : Cursor,
   len : Int32,
 ) -> Expr raise JinjaError {
-  match tokens[i.val] {
-    BlockStart(_) => i.val += 1
-    _ => raise ParseError("Expected '{%' before set")
-  }
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "set" {
-        raise ParseError("Expected 'set'")
-      }
-      i.val += 1
+  i.val += 2
+  let names = parse_targets(tokens, i)
+  if names.length() > 1 {
+    guard peek(tokens, i.val) is Operator("=") else {
+      raise ParseError("Expected '=' after variable names")
     }
-    _ => raise ParseError("Expected 'set'")
+    i.val += 1
+    let tuple = parse_tuple(tokens, i, len)
+    expect_block_end(tokens, i, "Expected '%}' after set")
+    return Unpack(names, tuple)
   }
-  let name = match tokens[i.val] {
-    Identifier(n) => {
-      i.val += 1
-      n
-    }
-    _ => raise ParseError("Expected var name")
-  }
-  if peek(tokens, i.val) is (BlockEnd(_) | Operator("|")) {
+  let name = names[0]
+  if peek(tokens, i.val) is (BlockEnd | Operator("|")) {
     return parse_capture(tokens, i, len, Some(name))
   }
   let attribute = if is_delim(peek(tokens, i.val), '.') {
@@ -1369,7 +1406,7 @@ fn parse_set_block(
     raise ParseError("Expected '=' after var name")
   }
   i.val += 1
-  let value = parse_expr(tokens, i, len)
+  let value = parse_tuple(tokens, i, len)
   expect_block_end(tokens, i, "Expected '%}' after set")
   match attribute {
     Some(field) => SetAttribute(name, field, value)
@@ -1399,7 +1436,7 @@ fn parse_with_block(
 ) -> Expr raise JinjaError {
   // "{% with"
   match tokens[i.val] {
-    BlockStart(_) => i.val += 1
+    BlockStart => i.val += 1
     _ => raise ParseError("Expected '{%' before with")
   }
   match tokens[i.val] {
@@ -1442,7 +1479,7 @@ fn parse_with_block(
           i.val += 1
           continue
         }
-        BlockEnd(_) => {
+        BlockEnd => {
           i.val += 1
           break
         }
@@ -1456,7 +1493,7 @@ fn parse_with_block(
 
   // "{% endwith %}"
   match tokens[i.val] {
-    BlockStart(_) => i.val += 1
+    BlockStart => i.val += 1
     _ => raise ParseError("Expected '{%' before endwith")
   }
   match tokens[i.val] {
@@ -1482,7 +1519,7 @@ fn expect_block_end(
   message : String,
 ) -> Unit raise JinjaError {
   match peek(tokens, i.val) {
-    BlockEnd(_) => i.val += 1
+    BlockEnd => i.val += 1
     _ => raise ParseError(message)
   }
 }
@@ -1492,14 +1529,21 @@ fn parse_end_tag(
   tokens : Array[Token],
   i : Cursor,
   name : String,
+  label? : String,
 ) -> Unit raise JinjaError {
   match peek(tokens, i.val) {
-    BlockStart(_) => i.val += 1
+    BlockStart => i.val += 1
     _ => raise ParseError("Expected '{%' before " + name)
   }
   match peek(tokens, i.val) {
     Identifier(actual) if actual == name => i.val += 1
     _ => raise ParseError("Expected '" + name + "'")
+  }
+  if label is Some(expected) && peek(tokens, i.val) is Identifier(actual) {
+    if actual != expected {
+      raise ParseError("Expected endblock " + expected)
+    }
+    i.val += 1
   }
   expect_block_end(tokens, i, "Expected '%}' after " + name)
 }
@@ -1518,6 +1562,16 @@ fn parse_macro_block(
     }
     _ => raise ParseError("Expected macro name")
   }
+  let params = parse_params(tokens, i, len)
+  MacroDef(name, parse_macro_body(tokens, i, len, params, "endmacro"))
+}
+
+///|
+fn parse_params(
+  tokens : Array[Token],
+  i : Cursor,
+  len : Int32,
+) -> Array[MacroParam] raise JinjaError {
   expect_delim(tokens, i, '(', "Expected '(' after macro name")
   let params : Array[MacroParam] = []
   let param_names : Map[String, Bool] = Map([])
@@ -1559,10 +1613,33 @@ fn parse_macro_block(
     }
   }
   expect_delim(tokens, i, ')', "Expected ')' after macro parameters")
-  expect_block_end(tokens, i, "Expected '%}' after macro declaration")
+  params
+}
+
+///|
+fn parse_macro_body(
+  tokens : Array[Token],
+  i : Cursor,
+  len : Int32,
+  params : Array[MacroParam],
+  end_tag : String,
+) -> MacroBody raise JinjaError {
+  expect_block_end(tokens, i, "Expected '%}' before macro body")
+  let outer = i.usage
+  let usage : MacroUsage = { varargs: false, kwargs: false, caller: false, }
+  i.usage = Some(usage)
   let body = parse_expr_list(tokens, i, len)
-  parse_end_tag(tokens, i, "endmacro")
-  MacroDef(name, params, body)
+  i.usage = outer
+  for p in params {
+    match p.name {
+      "varargs" => usage.varargs = false
+      "kwargs" => usage.kwargs = false
+      "caller" => usage.caller = false
+      _ => ()
+    }
+  }
+  parse_end_tag(tokens, i, end_tag)
+  { params, body, usage, }
 }
 
 ///|
@@ -1571,81 +1648,77 @@ fn parse_call_block(
   i : Cursor,
   len : Int32,
 ) -> Expr raise JinjaError {
-  i.val += 2 // BlockStart, call
-  let call = match parse_expr(tokens, i, len) {
-    FunctionCall(call) => call
-    _ => raise ParseError("call expects a macro invocation")
+  i.val += 2
+  let params = if is_delim(peek(tokens, i.val), '(') {
+    parse_params(tokens, i, len)
+  } else {
+    []
   }
-  expect_block_end(tokens, i, "Expected '%}' after call")
-  let body = parse_expr_list(tokens, i, len)
-  parse_end_tag(tokens, i, "endcall")
-  CallBlock(call, body)
+  guard parse_expr(tokens, i, len) is FunctionCall(call) else {
+    raise ParseError("call expects a macro invocation")
+  }
+  CallBlock(call, parse_macro_body(tokens, i, len, params, "endcall"))
+}
+
+///|
+fn parse_import_alias(
+  tokens : Array[Token],
+  i : Cursor,
+) -> String raise JinjaError {
+  guard peek(tokens, i.val) is Identifier("as") &&
+    peek(tokens, i.val + 1) is Identifier(local_name) else {
+    raise ParseError("Expected 'as' and an alias")
+  }
+  i.val += 2
+  local_name
 }
 
 ///|
 fn parse_import(
   tokens : Array[Token],
   i : Cursor,
-  _len : Int32,
+  len : Int32,
 ) -> Expr raise JinjaError {
-  i.val += 2 // BlockStart, import
-  let filename = match peek(tokens, i.val) {
-    StringLiteral(filename) => {
-      i.val += 1
-      filename
-    }
-    _ => raise ParseError("Expected template name after import")
-  }
-  match peek(tokens, i.val) {
-    Identifier("as") => i.val += 1
-    _ => raise ParseError("Expected 'as' in import")
-  }
-  let import_name = match peek(tokens, i.val) {
-    Identifier(import_name) => {
-      i.val += 1
-      import_name
-    }
-    _ => raise ParseError("Expected namespace after import as")
-  }
+  i.val += 2
+  let filename = parse_expr(tokens, i, len)
+  let local_name = parse_import_alias(tokens, i)
+  let with_context = parse_context_flag(tokens, i, false)
   expect_block_end(tokens, i, "Expected '%}' after import")
-  ImportNode(filename, import_name)
+  ImportNode(filename, local_name, with_context)
 }
 
 ///|
 fn parse_from_import(
   tokens : Array[Token],
   i : Cursor,
-  _len : Int32,
+  len : Int32,
 ) -> Expr raise JinjaError {
-  i.val += 2 // BlockStart, from
-  let filename = match peek(tokens, i.val) {
-    StringLiteral(filename) => {
-      i.val += 1
-      filename
-    }
-    _ => raise ParseError("Expected template name after from")
+  i.val += 2
+  let filename = parse_expr(tokens, i, len)
+  guard peek(tokens, i.val) is Identifier("import") else {
+    raise ParseError("Expected 'import' after template name")
   }
-  match peek(tokens, i.val) {
-    Identifier("import") => i.val += 1
-    _ => raise ParseError("Expected 'import' after template name")
-  }
-  let names : Array[String] = []
+  i.val += 1
+  let names = []
   while true {
-    match peek(tokens, i.val) {
-      Identifier(name) => {
-        names.push(name)
-        i.val += 1
-      }
-      _ => raise ParseError("Expected macro name in from import")
+    guard peek(tokens, i.val) is Identifier(name) else {
+      raise ParseError("Expected name in from import")
     }
-    match peek(tokens, i.val) {
-      Delimiter(',') => i.val += 1
-      BlockEnd(_) => break
-      _ => raise ParseError("Expected ',' or '%}' in from import")
+    i.val += 1
+    let local_name = if peek(tokens, i.val) is Identifier("as") {
+      parse_import_alias(tokens, i)
+    } else {
+      name
     }
+    names.push((name, local_name))
+    if !is_delim(peek(tokens, i.val), ',') {
+      break
+    }
+    i.val += 1
   }
+  let with_context = parse_context_flag(tokens, i, false)
   expect_block_end(tokens, i, "Expected '%}' after from import")
-  FromImportNode(filename, names)
+  FromImportNode(filename, names, with_context)
 }
 
 ///|
@@ -1661,15 +1734,15 @@ fn validate_control_flow(
         validate_control_flow(then_body, loop_depth)
         validate_control_flow(else_body, loop_depth)
       }
-      ForBlock(_, _, _, body, else_body) => {
+      ForBlock({ body, else_body, .. }) => {
         validate_control_flow(body, loop_depth + 1)
         validate_control_flow(else_body, loop_depth)
       }
-      BlockNode(_, body)
+      BlockNode(_, { body, .. })
       | WithBlock(_, body)
       | Capture(_, _, body)
       | Autoescape(_, body) => validate_control_flow(body, loop_depth)
-      MacroDef(_, _, body) | CallBlock(_, body) =>
+      MacroDef(_, { body, .. }) | CallBlock(_, { body, .. }) =>
         validate_control_flow(body, 0)
       ExtendsNode(_) =>
         raise ParseError("extends is only valid at template top level")
@@ -1681,30 +1754,30 @@ fn validate_control_flow(
 ///|
 fn validate_unique_blocks(
   nodes : Array[Expr],
-  names : Map[String, Bool],
+  names : Map[String, BlockSpec],
 ) -> Unit raise JinjaError {
   for node in nodes {
     match node {
-      BlockNode(name, body) => {
+      BlockNode(name, block) => {
         if names.contains(name) {
           raise ParseError("Duplicate block: " + name)
         }
-        names[name] = true
-        validate_unique_blocks(body, names)
+        names[name] = block
+        validate_unique_blocks(block.body, names)
       }
       IfBlock(_, then_body, else_body) => {
         validate_unique_blocks(then_body, names)
         validate_unique_blocks(else_body, names)
       }
-      ForBlock(_, _, _, body, else_body) => {
+      ForBlock({ body, else_body, .. }) => {
         validate_unique_blocks(body, names)
         validate_unique_blocks(else_body, names)
       }
       WithBlock(_, body)
       | Capture(_, _, body)
       | Autoescape(_, body)
-      | MacroDef(_, _, body)
-      | CallBlock(_, body) => validate_unique_blocks(body, names)
+      | MacroDef(_, { body, .. })
+      | CallBlock(_, { body, .. }) => validate_unique_blocks(body, names)
       _ => ()
     }
   }

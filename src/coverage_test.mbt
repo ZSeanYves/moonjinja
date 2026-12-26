@@ -103,8 +103,8 @@ test "control flow: with break continue explicit include context and strip marke
 ///|
 test "invalid runtime operations return typed errors" {
   let invalid = [
-    "{{ 1 | upper }}", "{{ 1 | lower }}", "{{ 1 | trim }}", "{{ 1 | split }}", "{{ 1 | length }}",
-    "{{ 1 | join }}", "{{ \"a\" | replace(\"a\") }}", "{{ 1 | replace(\"a\", \"b\") }}",
+    "{{ 1 | upper(1) }}", "{{ 1 | lower(1) }}", "{{ 1 | trim(1) }}", "{{ 1 | split }}",
+    "{{ 1 | length }}", "{{ 1 | join }}", "{{ \"a\" | replace(\"a\") }}", "{{ 1 | replace('a', 'b', 'bad') }}",
     "{{ 1 | first }}", "{{ 1 | last }}", "{{ 1 | reverse }}", "{{ \"x\" | abs }}",
     "{{ range(\"x\") }}", "{{ range(0, 2, 0) }}", "{{ \"x\" is odd }}", "{{ 1 | missing_filter }}",
     "{{ missing_function() }}", "{{ 1 is missing_test }}", "{% for x in 1 %}x{% endfor %}",
@@ -255,7 +255,7 @@ test "builtins: collection text constructor and type helpers" {
     "{{ [1] is sequence }}|{{ 6 is divisibleby(3) }}",
   )
   assert_eq(
-    output, "Hello|Hello_World|3|1,2,3|6|1|3|None|fallback|42|True|True|True|True|True|True",
+    output, "Hello|Hello_world|3|1,2,3|6|1|3|None|fallback|42|True|True|True|True|True|True",
   )
 }
 

@@ -41,7 +41,13 @@
     "part.j2": "[{{ who|default('guest') }}]{% set who='inner' %}",
     "lib.j2": "{% macro msg(v) %}Hello {{ v }}{% endmacro %}",
     "local.j2": "{% macro msg() %}local{% endmacro %}{{ msg() }}",
-    "glue.j2": "{% macro name() %}Ada{% endmacro %}{% macro hello() %}{{ name() }}!{% endmacro %}"
+    "glue.j2": "{% macro name() %}Ada{% endmacro %}{% macro hello() %}{{ name() }}!{% endmacro %}",
+    "user.j2": "[{{ who|default('guest') }}]",
+    "components.j2": "{% set title='Products' %}{% macro row(v) %}{{ title }}:{{ v }}{{ suffix|default('') }}{% endmacro %}",
+    "wrapper.j2": "{% extends layout %}{% block body %}{{ super() }}+wrapper{% endblock %}",
+    "rows.j2": "{% for user in names %}[{% block name scoped %}{{ loop.index }}:{{ user }}{% endblock name %}]{% endfor %}",
+    "required.j2": "Page {% block page required %}{# override #}{% endblock %}",
+    "names.j2": "{% macro get(x) %}{{ x|lower }}{% endmacro %}{% set keys='public' %}"
   },
   "cases": [
     {
@@ -2421,6 +2427,993 @@
       "id": 315,
       "group": "rejection",
       "template": "{{ cycler(1).next(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 316,
+      "group": "loop",
+      "template": "{% for n in xs %}{{ loop.index }}/{{ loop.length }}:{{ loop.previtem|default('-') }}<{{ n }}>{{ loop.nextitem|default('-') }};{% endfor %}",
+      "autoescape": false,
+      "output": "1/3:-<3>1;2/3:3<1>2;3/3:1<2>-;"
+    },
+    {
+      "id": 317,
+      "group": "loop",
+      "template": "{% for n in xs if n > 1 %}{{ loop.depth }}/{{ loop.depth0 }}:{{ loop.cycle('odd','even') }}{{ loop.first }}{{ loop.last }}{{ loop.nextitem|default('x') }};{% endfor %}",
+      "autoescape": false,
+      "output": "1/0:oddTrueFalse2;1/0:evenFalseTruex;"
+    },
+    {
+      "id": 318,
+      "group": "loop",
+      "template": "{% for n in [1,1,2,2,1] %}{% if loop.changed(n) %}{{ n }}{% endif %}{% endfor %}",
+      "autoescape": false,
+      "output": "121"
+    },
+    {
+      "id": 319,
+      "group": "loop",
+      "template": "{% for x in ['A','B'] %}{% set outer = loop %}{% for y in [1,2] %}{{ outer.index }}{{ loop.index }}{{ outer.cycle('a','b') }}{% endfor %}{% endfor %}",
+      "autoescape": false,
+      "output": "11a12a21b22b"
+    },
+    {
+      "id": 320,
+      "group": "loop",
+      "template": "{% for row in [{'n':1,'c':[{'n':2,'c':[]}]},{'n':3,'c':[]}] recursive %}{{ loop.depth }}.{{ row.n }}{% if row.c %}({{ loop(row.c) }}){% endif %}{% endfor %}",
+      "autoescape": false,
+      "output": "1.1(2.2)1.3"
+    },
+    {
+      "id": 321,
+      "group": "loop",
+      "template": "{% for a,b in [(1,'x'),(1,'y'),(2,'x')] %}{{ loop.changed(a,b) }}:{{ loop['index0'] }}{% endfor %}",
+      "autoescape": false,
+      "output": "True:0True:1True:2"
+    },
+    {
+      "id": 322,
+      "group": "loop",
+      "template": "{% for n in [] recursive %}{{ n }}{% else %}empty{% endfor %}",
+      "autoescape": false,
+      "output": "empty"
+    },
+    {
+      "id": 323,
+      "group": "loop",
+      "template": "{% for n in [1,2] %}{% set x=n %}{{ loop is callable }}{{ loop.cycle(n,n+1) }}{% endfor %}{{ x|default('-') }}",
+      "autoescape": false,
+      "output": "True1True3-"
+    },
+    {
+      "id": 324,
+      "group": "expressions",
+      "template": "{{ 'a' 'b' 'c'|upper }}|{{ 'a' * 3 }}|{{ 2 * emoji }}|{{ 'a' * -1 }}",
+      "autoescape": false,
+      "output": "ABC|aaa|a😸ba😸b|"
+    },
+    {
+      "id": 325,
+      "group": "expressions",
+      "template": "{{ [1,2]+[3] }}|{{ [1,'a']*2 }}|{{ 2*['!'] }}|{{ [] * 4 }}",
+      "autoescape": false,
+      "output": "[1, 2, 3]|[1, 'a', 1, 'a']|['!', '!']|[]"
+    },
+    {
+      "id": 326,
+      "group": "expressions",
+      "template": "{{ (1, 'x') }}|{{ (1,) }}|{{ () }}|{{ (1,2) == (1,2) }}|{{ (1,2)|list }}",
+      "autoescape": false,
+      "output": "(1, 'x')|(1,)|()|True|[1, 2]"
+    },
+    {
+      "id": 327,
+      "group": "expressions",
+      "template": "{{ (1,2,3).0 }}:{{ xs.1 }}:{{ items.0.name }}:{{ xs.1 is number }}",
+      "autoescape": false,
+      "output": "1:1:a:True"
+    },
+    {
+      "id": 328,
+      "group": "expressions",
+      "template": "{% set a,b = xs[:2] %}{{ a }}-{{ b }}|{% set (x,y) = 3,4 %}{{ x+y }}",
+      "autoescape": false,
+      "output": "3-1|7"
+    },
+    {
+      "id": 329,
+      "group": "expressions",
+      "template": "{% set pair = 1,2 %}{{ pair|length }}{{ pair[0] }}{{ pair[-1] }}{{ pair is sequence }}{{ pair|join('-') }}",
+      "autoescape": false,
+      "output": "212True1-2"
+    },
+    {
+      "id": 330,
+      "group": "expressions",
+      "template": "{{ 12 is divisibleby 3 }}|{{ 1 is eq 1 }}|{{ 'a' is in ['a','b'] }}|{{ 0 is not equalto 1 }}",
+      "autoescape": false,
+      "output": "True|True|True|True"
+    },
+    {
+      "id": 331,
+      "group": "expressions",
+      "template": "{{ 1 < 2 == 2 < 3 }}|{{ 'x' ~ 2 * 3 }}|{{ 2**3**2 }}",
+      "autoescape": false,
+      "output": "True|x6|64"
+    },
+    {
+      "id": 332,
+      "group": "expressions",
+      "template": "{{ 1e3 }}|{{ 1.25E-2 }}|{{ 1_000 }}|{{ 0x2A }}|{{ 0b101 }}|{{ 0o17 }}",
+      "autoescape": false,
+      "output": "1000.0|0.0125|1000|42|5|15"
+    },
+    {
+      "id": 333,
+      "group": "expressions",
+      "template": "{% set 用户='Ada' %}{{ 用户 }} {{ '\\x41\\u00e9\\U0001F638' }}",
+      "autoescape": false,
+      "output": "Ada Aé😸"
+    },
+    {
+      "id": 334,
+      "group": "expressions",
+      "template": "{{ obj.get('alpha','x') }}|{{ obj.get('z','fallback') }}|{{ obj.get('z') is none }}",
+      "autoescape": false,
+      "output": "A|fallback|True"
+    },
+    {
+      "id": 335,
+      "group": "expressions",
+      "template": "{{ (1,2,3)|tojson }}|{{ ('one',)|first }}|{{ (1,2,3)[1:] }}",
+      "autoescape": false,
+      "output": "[1, 2, 3]|one|(2, 3)"
+    },
+    {
+      "id": 336,
+      "group": "expressions",
+      "template": "{{ (1,2)+(3,) }}|{{ ('a',)*3 }}|{{ (1,2) in [(1,2)] }}",
+      "autoescape": false,
+      "output": "(1, 2, 3)|('a', 'a', 'a')|True"
+    },
+    {
+      "id": 337,
+      "group": "expressions",
+      "template": "{% set a, b = 1, 2 %}{% set a,b=b,a %}{{ a }}/{{ b }}",
+      "autoescape": false,
+      "output": "2/1"
+    },
+    {
+      "id": 338,
+      "group": "expressions",
+      "template": "{{ xs|join(',',) }}|{{ range(3,)|list }}|{{ 3 is eq(3,) }}",
+      "autoescape": false,
+      "output": "3,1,2|[0, 1, 2]|True"
+    },
+    {
+      "id": 339,
+      "group": "expressions",
+      "template": "{{ 'x' if false }}:{{ ('x' if false) is undefined }}|{{ ('x' if false)|default('d') }}",
+      "autoescape": false,
+      "output": ":True|d"
+    },
+    {
+      "id": 340,
+      "group": "expressions",
+      "template": "{{ 4 is even|string|lower }}|{{ 3 is not divisibleby 2 and true }}",
+      "autoescape": false,
+      "output": "true|True"
+    },
+    {
+      "id": 341,
+      "group": "expressions",
+      "template": "{{ (true+2) }}|{{ false*4 }}|{{ true > false }}|{{ true|int }}",
+      "autoescape": false,
+      "output": "3|0|True|1"
+    },
+    {
+      "id": 342,
+      "group": "modules",
+      "template": "{% set who='Ada' %}{% set part='user.j2' %}{% include part %}{% include part without context %}",
+      "autoescape": false,
+      "output": "[Ada][guest]"
+    },
+    {
+      "id": 343,
+      "group": "modules",
+      "template": "{% include ['absent.j2','user.j2'] %}|{% include ['x','y'] ignore missing %}",
+      "autoescape": false,
+      "output": "[guest]|"
+    },
+    {
+      "id": 344,
+      "group": "modules",
+      "template": "{% set path='user' %}{% include path ~ '.j2' %}|{% include 'user.j2' if true else 'missing' %}",
+      "autoescape": false,
+      "output": "[guest]|[guest]"
+    },
+    {
+      "id": 345,
+      "group": "modules",
+      "template": "{% set layout='base.j2' %}{% extends layout %}{% block body %}child+{{ super() }}{% endblock %}",
+      "autoescape": false,
+      "output": "<child+base>"
+    },
+    {
+      "id": 346,
+      "group": "modules",
+      "template": "{% extends 'base.j2' if xs else 'missing' %}{% block body %}{{ person.name }}{% endblock %}",
+      "autoescape": false,
+      "output": "<Ada>"
+    },
+    {
+      "id": 347,
+      "group": "modules",
+      "template": "{% set layout='base.j2' %}{% include 'wrapper.j2' %}",
+      "autoescape": false,
+      "output": "<base+wrapper>"
+    },
+    {
+      "id": 348,
+      "group": "modules",
+      "template": "{% set suffix='!' %}{% import 'components.j2' as ui with context %}{{ ui.title }} {{ ui.row('A') }}",
+      "autoescape": false,
+      "output": "Products Products:A!"
+    },
+    {
+      "id": 349,
+      "group": "modules",
+      "template": "{% set suffix='!' %}{% from 'components.j2' import row as line, title as heading without context %}{{ heading }} {{ line('B') }}",
+      "autoescape": false,
+      "output": "Products Products:B"
+    },
+    {
+      "id": 350,
+      "group": "modules",
+      "template": "{% set lib='components.j2' %}{% set suffix='?' %}{% from lib import row with context %}{{ row('C') }}",
+      "autoescape": false,
+      "output": "Products:C?"
+    },
+    {
+      "id": 351,
+      "group": "modules",
+      "template": "{% set lib='components.j2' %}{% import lib as ui %}{{ ui.row(1) }} {{ ui.title }}",
+      "autoescape": false,
+      "output": "Products:1 Products"
+    },
+    {
+      "id": 352,
+      "group": "modules",
+      "template": "{% import 'components.j2' as one %}{% import 'components.j2' as two %}{{ one.row(1) }}{{ two.row(2) }}",
+      "autoescape": false,
+      "output": "Products:1Products:2"
+    },
+    {
+      "id": 353,
+      "group": "macros",
+      "template": "{% macro render_users(users) %}{% for u in users %}{{ caller(u) }}{% endfor %}{% endmacro %}{% call(user) render_users(items) %}[{{ user.name }}]{% endcall %}",
+      "autoescape": false,
+      "output": "[a][b]"
+    },
+    {
+      "id": 354,
+      "group": "macros",
+      "template": "{% macro args(x) %}{{ x }} {{ varargs }} {{ kwargs|dictsort }}{% endmacro %}{{ args(1,2,3,b=4,a=5) }}",
+      "autoescape": false,
+      "output": "1 (2, 3) [('a', 5), ('b', 4)]"
+    },
+    {
+      "id": 355,
+      "group": "macros",
+      "template": "{% macro box(label='x') %}{{ label }}:{{ caller() if caller is defined else 'none' }}{% endmacro %}{{ box() }}|{% call box('y') %}inside{% endcall %}",
+      "autoescape": false,
+      "output": "x:none|y:inside"
+    },
+    {
+      "id": 356,
+      "group": "macros",
+      "template": "{% macro input(v) %}{{ v|default('empty') }}{% endmacro %}{{ input() }}",
+      "autoescape": false,
+      "output": "empty"
+    },
+    {
+      "id": 357,
+      "group": "macros",
+      "template": "{% macro m(x,y=1) %}{{ kwargs }}{{ varargs }}{% endmacro %}{{ m.name }}{{ m.arguments }}{{ m.catch_kwargs }}{{ m.catch_varargs }}{{ m.caller }}",
+      "autoescape": false,
+      "output": "m('x', 'y')TrueTrueFalse"
+    },
+    {
+      "id": 358,
+      "group": "macros",
+      "template": "{% macro m(x=1) %}{{ x }}{{ varargs|length }}{% endmacro %}{{ m(1,2,3) }}|{{ m() }}",
+      "autoescape": false,
+      "output": "12|10"
+    },
+    {
+      "id": 359,
+      "group": "filters-plus",
+      "template": "{{ [{'n':1,'s':'b'},{'n':1,'s':'a'},{'n':0,'s':'c'}]|sort(attribute='n,s')|map(attribute='s')|join }}",
+      "autoescape": false,
+      "output": "cab"
+    },
+    {
+      "id": 360,
+      "group": "filters-plus",
+      "template": "{{ items|sort(attribute='n,name',reverse=true)|map(attribute='n')|list }}",
+      "autoescape": false,
+      "output": "[2, 1]"
+    },
+    {
+      "id": 361,
+      "group": "filters-plus",
+      "template": "{{ items|map(attribute='unknown',default='n/a')|list }}|{{ [{'x':{'n':2}},{}]|map(attribute='x.n',default=0)|list }}",
+      "autoescape": false,
+      "output": "['n/a', 'n/a']|[2, 0]"
+    },
+    {
+      "id": 362,
+      "group": "filters-plus",
+      "template": "{{ 42|upper }}|{{ true|lower }}|{{ 123|title }}|{{ 123|trim }}|{{ 42|replace('2','3') }}",
+      "autoescape": false,
+      "output": "42|true|123|123|43"
+    },
+    {
+      "id": 363,
+      "group": "filters-plus",
+      "template": "{{ [true,2,3]|sum }}|{{ 31|float }}|{{ [3,2,1]|sum(start=2) }}",
+      "autoescape": false,
+      "output": "6|31.0|8"
+    },
+    {
+      "id": 364,
+      "group": "filters-plus",
+      "template": "{{ '%.2f'|format(1.25) }}|{{ '%+05d'|format(3) }}|{{ '%-6s'|format('abc') }}",
+      "autoescape": false,
+      "output": "1.25|+0003|abc   "
+    },
+    {
+      "id": 365,
+      "group": "filters-plus",
+      "template": "{{ '%04x %o %X'|format(31,8,26) }}|{{ '%.2s'|format(emoji) }}",
+      "autoescape": false,
+      "output": "001f 10 1A|a😸"
+    },
+    {
+      "id": 366,
+      "group": "filters-plus",
+      "template": "{{ 'abc.def'|upper|replace('A','!') }}|{{ 'a/b-c_d'|title }}",
+      "autoescape": false,
+      "output": "!BC.DEF|A/b-C_d"
+    },
+    {
+      "id": 367,
+      "group": "filters-plus",
+      "template": "{{ 'Hello World'|lower|capitalize }}|{{ 'a-b_c.d /e (f) [g]'|title }}",
+      "autoescape": false,
+      "output": "Hello world|A-B_c.d /e (F) [G]"
+    },
+    {
+      "id": 368,
+      "group": "markup-plus",
+      "template": "{{ '<b>'|safe * 2 }}|{{ '<' * 2 }}|{{ ('<i>'|safe + html) }}",
+      "autoescape": true,
+      "output": "<b><b>|&lt;&lt;|<i>&lt;i&gt;&amp;"
+    },
+    {
+      "id": 369,
+      "group": "markup-plus",
+      "template": "{% for r in [{'n':'<a>','c':[{'n':'&','c':[]}]}] recursive %}{{ r.n }}{% if r.c %}{{ loop(r.c) }}{% endif %}{% endfor %}",
+      "autoescape": true,
+      "output": "&lt;a&gt;&amp;"
+    },
+    {
+      "id": 370,
+      "group": "markup-plus",
+      "template": "{{ '<b>x</b>'|safe|capitalize }}|{{ '<b>x</b>'|safe|title }}",
+      "autoescape": true,
+      "output": "<b>x</b>|&lt;B&gt;x&lt;/b&gt;"
+    },
+    {
+      "id": 371,
+      "group": "markup-plus",
+      "template": "{{ '%s'|safe|format(html) }}|{{ '<i>'|safe|replace('i','b') }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;|<b>"
+    },
+    {
+      "id": 372,
+      "group": "whitespace",
+      "template": "{% raw %}\n  {% if true %}\nX\n{% endraw %}\nafter",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "\n  {% if true %}\nX\nafter"
+    },
+    {
+      "id": 373,
+      "group": "whitespace",
+      "template": "x\n  {# note #}\n  {% if xs %}\n  OK\n    {% endif %}\ny",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "x\n  OK\ny"
+    },
+    {
+      "id": 374,
+      "group": "whitespace",
+      "template": "x\n  {%+ if xs +%}\nhello\n   {%+ endif +%}\nend",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "x\n  \nhello\n   \nend"
+    },
+    {
+      "id": 375,
+      "group": "whitespace",
+      "template": "A\n  {#+ comment +#}\nB",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "A\n  \nB"
+    },
+    {
+      "id": 376,
+      "group": "whitespace",
+      "template": "A\n  {% if '%}' == '%}' %}\n  {{ 'foo {% if x %} bar' }}\n  {% endif %}\nB",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "A\n  foo {% if x %} bar\nB"
+    },
+    {
+      "id": 377,
+      "group": "whitespace",
+      "template": "x\n  {% raw -%}\n  {{ example }}\n   {% endraw +%}\nend",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "x\n{{ example }}\n\nend"
+    },
+    {
+      "id": 378,
+      "group": "whitespace",
+      "template": "x\n  {%+ raw %}\n  A\n   {%+ endraw %}\nB",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "x\n  \n  A\n   B"
+    },
+    {
+      "id": 379,
+      "group": "whitespace",
+      "template": "x\n   {{ emoji }}\n{% if xs %}  {% endif %}x",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "x\n   a😸b\n  x"
+    },
+    {
+      "id": 380,
+      "group": "whitespace",
+      "template": "x\n\t {% if false %}\nA\n{% else %}\nB\n{% endif %}\nC",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "x\nB\nC"
+    },
+    {
+      "id": 381,
+      "group": "whitespace",
+      "template": "a \n {{- 'x' -}}  \n {{ 1 }} {#- drop -#} b",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "ax1b"
+    },
+    {
+      "id": 382,
+      "group": "whitespace",
+      "template": "A\n  {% for n in xs -%}\n {{ n }} \n {%- endfor %}\nB",
+      "autoescape": false,
+      "trim_blocks": true,
+      "lstrip_blocks": true,
+      "output": "A\n312B"
+    },
+    {
+      "id": 383,
+      "group": "permissive",
+      "template": "{{ missing }}|{{ missing|length }}|{{ missing|list }}|{{ missing|upper }}",
+      "autoescape": false,
+      "strict": false,
+      "output": "|0|[]|"
+    },
+    {
+      "id": 384,
+      "group": "permissive",
+      "template": "{% if not missing %}yes{% endif %}{{ missing or 'empty' }}{% for x in missing %}x{% else %}empty{% endfor %}",
+      "autoescape": false,
+      "strict": false,
+      "output": "yesemptyempty"
+    },
+    {
+      "id": 385,
+      "group": "permissive",
+      "template": "{{ missing == none }}|{{ missing is defined }}|{{ missing == unknown }}|{{ not missing }}",
+      "autoescape": false,
+      "strict": false,
+      "output": "False|False|True|True"
+    },
+    {
+      "id": 386,
+      "group": "permissive",
+      "template": "{{ missing|default('a') }}|{{ missing|map('upper')|list }}|{{ missing|join(',') }}",
+      "autoescape": false,
+      "strict": false,
+      "output": "a|[]|"
+    },
+    {
+      "id": 387,
+      "group": "permissive",
+      "template": "{{ person.no_such_attr }}|{{ items.8 }}|{{ missing|string }}",
+      "autoescape": false,
+      "strict": false,
+      "output": "||"
+    },
+    {
+      "id": 388,
+      "group": "permissive",
+      "template": "{{ 'a' ~ missing }}|{{ missing|trim }}|{{ missing|wordcount }}",
+      "autoescape": false,
+      "strict": false,
+      "output": "a||0"
+    },
+    {
+      "id": 389,
+      "group": "syntax-plus",
+      "template": "{{ [1,2,3].1 }}|{{ (1,2,3)[-1] }}|{{ (3,1,2)|sort }}|{{ (1,)|length }}",
+      "autoescape": false,
+      "output": "2|3|[1, 2, 3]|1"
+    },
+    {
+      "id": 390,
+      "group": "syntax-plus",
+      "template": "{{ 1,2,3 }}|{{ 1, }}|{{ '1' '2' '3' }}",
+      "autoescape": false,
+      "output": "(1, 2, 3)|(1,)|123"
+    },
+    {
+      "id": 391,
+      "group": "syntax-plus",
+      "template": "{{ 7 % 3 }}|{{ true + true }}|{{ 2 * true }}|{{ ['yes'] * false }}|{{ [1]*-2 }}",
+      "autoescape": false,
+      "output": "1|2|2|[]|[]"
+    },
+    {
+      "id": 392,
+      "group": "syntax-plus",
+      "template": "{{ '\\u03B1' }} {{ '\\x41' }} {{ '\\\\n' }} {{ 0Xf_f }} {{ 1_234.5_6 }}",
+      "autoescape": false,
+      "output": "α A \\n 255 1234.56"
+    },
+    {
+      "id": 393,
+      "group": "syntax-plus",
+      "template": "{{ 3 is gt 2 }}|{{ 1 is in xs }}|{{ 8 is divisibleby(4) }}|{{ 's' is string and 's' is not number }}",
+      "autoescape": false,
+      "output": "True|True|True|True"
+    },
+    {
+      "id": 394,
+      "group": "syntax-plus",
+      "template": "{{ 'x' ~ 1 + '!' }}|{{ 3**2**2 }}|{{ 1==1<2 }}|{{ 1<2==3 }}",
+      "autoescape": false,
+      "output": "x1!|81|True|False"
+    },
+    {
+      "id": 395,
+      "group": "syntax-plus",
+      "template": "{{ ('' if false)|length }}|{{ (1 if false) is defined }}|{{ (1 if false) or 'ok' }}",
+      "autoescape": false,
+      "output": "0|False|ok"
+    },
+    {
+      "id": 396,
+      "group": "syntax-plus",
+      "template": "{{ 'none' if not (0 if false) else 'x' }}|{{ ((1 if false),) }}",
+      "autoescape": false,
+      "output": "none|(Undefined,)"
+    },
+    {
+      "id": 397,
+      "group": "syntax-plus",
+      "template": "{{ xs|map('string')|join('-') }}|{{ items|map(attribute='n')|sum }}",
+      "autoescape": false,
+      "output": "3-1-2|3"
+    },
+    {
+      "id": 398,
+      "group": "syntax-plus",
+      "template": "{{ range(8,0,-3)|list }}|{{ range(0,8,-1)|list }}|{{ range(-3,0)|list }}",
+      "autoescape": false,
+      "output": "[8, 5, 2]|[]|[-3, -2, -1]"
+    },
+    {
+      "id": 399,
+      "group": "syntax-plus",
+      "template": "{{ (1,2,3)|reverse|list }}|{{ (1,2)|random in (1,2) }}|{{ (1,2)|last }}|{{ ()|first|default('x') }}",
+      "autoescape": false,
+      "output": "[3, 2, 1]|True|2|x"
+    },
+    {
+      "id": 400,
+      "group": "format-plus",
+      "template": "{{ '%.2f %.2f %.0f %.0f'|format(2.675,2.625,1.5,2.5) }}",
+      "autoescape": false,
+      "output": "2.67 2.62 2 2"
+    },
+    {
+      "id": 401,
+      "group": "format-plus",
+      "template": "{{ '%+08.2f % .1f %#.0f'|format(-1.25,2,42) }}",
+      "autoescape": false,
+      "output": "-0001.25  2.0 42."
+    },
+    {
+      "id": 402,
+      "group": "format-plus",
+      "template": "{{ '%#06x %#o %X %i %u'|format(255,9,27,2.7,true) }}",
+      "autoescape": false,
+      "output": "0x00ff 0o11 1B 2 1"
+    },
+    {
+      "id": 403,
+      "group": "format-plus",
+      "template": "{{ '%-6.3s|%06d|%%|%r'|format('x😸yz',-42,'hello') }}",
+      "autoescape": false,
+      "output": "x😸y   |-00042|%|'hello'"
+    },
+    {
+      "id": 404,
+      "group": "format-plus",
+      "template": "{{ '%(cost)07.2f %(name)s'|format(cost=0.01,name='Ada') }}",
+      "autoescape": false,
+      "output": "0000.01 Ada"
+    },
+    {
+      "id": 405,
+      "group": "format-plus",
+      "template": "{{ '%.6f|%.6f|%.1f'|format(0.000001,0.0000001,115.25) }}",
+      "autoescape": false,
+      "output": "0.000001|0.000000|115.2"
+    },
+    {
+      "id": 406,
+      "group": "format-plus",
+      "template": "{{ '%s/%r'|format({'x':true},[1,'a']) }}|{{ '%s' % 'ok' }}",
+      "autoescape": false,
+      "output": "{'x': True}/[1, 'a']|ok"
+    },
+    {
+      "id": 407,
+      "group": "methods",
+      "template": "{{ '  Hello '.strip().lower() }}:{{ 'ab'.upper() }}:{{ 'x--'.rstrip('-') }}:{{ 'yx'.lstrip('y') }}",
+      "autoescape": false,
+      "output": "hello:AB:x:x"
+    },
+    {
+      "id": 408,
+      "group": "methods",
+      "template": "{{ 'www.foo.com'.startswith('www.') }} {{ 'name.html'.endswith('.html') }} {{ 'x'.startswith(('x','y')) }}",
+      "autoescape": false,
+      "output": "True True True"
+    },
+    {
+      "id": 409,
+      "group": "methods",
+      "template": "{{ 'a::b::c'.split('::',1) }}|{{ ' a b   c '.split() }}|{{ '  a  b c '.split(none,1) }}",
+      "autoescape": false,
+      "output": "['a', 'b::c']|['a', 'b', 'c']|['a', 'b c ']"
+    },
+    {
+      "id": 410,
+      "group": "methods",
+      "template": "{{ 'ab:ab'.replace('ab','x',1) }}|{{ 'AB'.lower().replace('a','C') }}|{{ ','.join(names) }}",
+      "autoescape": false,
+      "output": "x:ab|Cb|Bob,Ada,ada"
+    },
+    {
+      "id": 411,
+      "group": "methods",
+      "template": "{{ '  '.isspace() }}|{{ '123'.isdigit() }}|{{ 'Ada'.isalpha() }}|{{ 'abc'.islower() }}|{{ 'X'.isupper() }}",
+      "autoescape": false,
+      "output": "True|True|True|True|True"
+    },
+    {
+      "id": 412,
+      "group": "methods",
+      "template": "{{ 'abc'.find('b') }}|{{ emoji.find('b') }}|{{ 'abc'.find('x') }}|{{ 'aaa'.count('aa') }}",
+      "autoescape": false,
+      "output": "1|2|-1|1"
+    },
+    {
+      "id": 413,
+      "group": "methods",
+      "template": "{{ xs.count(3) }}|{{ names.index('Ada') }}|{{ (2,1,2).count(2) }}",
+      "autoescape": false,
+      "output": "1|1|2"
+    },
+    {
+      "id": 414,
+      "group": "methods",
+      "template": "{{ 'abc'|attr('upper')() }}|{{ (obj|attr('get'))('missing',4) }}|{{ 'a'.strip is callable }}",
+      "autoescape": false,
+      "output": "ABC|4|True"
+    },
+    {
+      "id": 415,
+      "group": "methods",
+      "template": "{{ dict([('x',1),('y',2)],z=3) }}|{{ dict(obj|dictsort) }}",
+      "autoescape": false,
+      "output": "{'x': 1, 'y': 2, 'z': 3}|{'alpha': 'A', 'beta': 'B'}"
+    },
+    {
+      "id": 416,
+      "group": "markup-more",
+      "template": "{{ '%s'|safe|format(html) }}|{{ '%.2s'|safe|format(html) }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;|&l"
+    },
+    {
+      "id": 417,
+      "group": "markup-more",
+      "template": "{{ '<b>'|safe * 0 }}|{{ '<b>'|safe * 3 }}|{{ 2 * html }}",
+      "autoescape": true,
+      "output": "|<b><b><b>|&lt;i&gt;&amp;&lt;i&gt;&amp;"
+    },
+    {
+      "id": 418,
+      "group": "markup-more",
+      "template": "{{ html.strip().upper() }}|{{ html.replace('<','&') }}",
+      "autoescape": true,
+      "output": "&lt;I&gt;&amp;|&amp;i&gt;&amp;"
+    },
+    {
+      "id": 419,
+      "group": "markup-more",
+      "template": "{% set text = '<b>'|safe %}{{ text.upper() }}{{ text.strip() }}",
+      "autoescape": true,
+      "output": "<B><b>"
+    },
+    {
+      "id": 420,
+      "group": "integration",
+      "template": "{%- for msg in [{'role':'user','text':' hi '},{'role':'assistant','text':'OK'}] -%}{{ '<|' ~ msg.role ~ '|>\\n' + msg.text.strip() ~ '\\n' }}{%- endfor -%}",
+      "autoescape": false,
+      "output": "<|user|>\nhi\n<|assistant|>\nOK\n"
+    },
+    {
+      "id": 421,
+      "group": "integration",
+      "template": "{% macro nav(nodes) %}<ul>{% for n in nodes recursive %}<li>{{ n.name }}{% if n.children %}<ul>{{ loop(n.children) }}</ul>{% endif %}</li>{% endfor %}</ul>{% endmacro %}{{ nav([{'name':'A','children':[{'name':'B','children':[]}]}]) }}",
+      "autoescape": false,
+      "output": "<ul><li>A<ul><li>B</li></ul></li></ul>"
+    },
+    {
+      "id": 422,
+      "group": "integration",
+      "template": "{% set ns=namespace(total=0) %}{% for item in items|sort(attribute='name,n') %}{% set ns.total = ns.total + item.n %}{{ loop.cycle('odd','even') }} {{ item.name }} {{ '%06.2f'|format(item.n*1.25) }}\\n{% endfor %}Total {{ ns.total }}",
+      "autoescape": false,
+      "output": "odd a 002.50\\neven b 001.25\\nTotal 3"
+    },
+    {
+      "id": 423,
+      "group": "integration",
+      "template": "{% macro x() %}ok{% endmacro %}{% set a=x %}{% macro x() %}new{% endmacro %}{{ a() }}/{{ x() }}",
+      "autoescape": false,
+      "output": "ok/new"
+    },
+    {
+      "id": 424,
+      "group": "integration",
+      "template": "{% for k,g in [{'k':'b','n':1},{'k':'A','n':3},{'k':'a','n':2}]|groupby('k') %}{{ k }}:{{ g|map(attribute='n')|sum }};{% endfor %}",
+      "autoescape": false,
+      "output": "A:5;b:1;"
+    },
+    {
+      "id": 425,
+      "group": "blocks",
+      "template": "{% extends 'rows.j2' %}{% block name %}{{ user|upper }}-{{ super() }}{% endblock name %}",
+      "autoescape": false,
+      "output": "[BOB-1:Bob][ADA-2:Ada][ADA-3:ada]"
+    },
+    {
+      "id": 426,
+      "group": "blocks",
+      "template": "{% extends 'required.j2' %}{% block page %}{{ person.name }}{% endblock page %}",
+      "autoescape": false,
+      "output": "Page Ada"
+    },
+    {
+      "id": 427,
+      "group": "blocks",
+      "template": "{% set x='root' %}{% for x in names %}{% block shared %}{{ x }}{% endblock %}:{{ x }};{% endfor %}",
+      "autoescape": false,
+      "output": "root:Bob;root:Ada;root:ada;"
+    },
+    {
+      "id": 428,
+      "group": "blocks",
+      "template": "{% for i in xs %}{% block plain %}{{ i|default('-') }}{% endblock %}{% block local scoped %}{{ i }}{% endblock %}{% endfor %}",
+      "autoescape": false,
+      "output": "-3-1-2"
+    },
+    {
+      "id": 429,
+      "group": "blocks",
+      "template": "{% import 'names.j2' as n %}{{ n.get('OK') }}|{{ n.keys }}",
+      "autoescape": false,
+      "output": "ok|public"
+    },
+    {
+      "id": 430,
+      "group": "blocks",
+      "template": "{{ obj['get']('alpha') }}|{{ 'bob'['upper']() }}|{{ xs['count'](3) }}",
+      "autoescape": false,
+      "output": "A|BOB|1"
+    },
+    {
+      "id": 431,
+      "group": "blocks",
+      "template": "{% set opts={'reverse':true,'attribute':'n'} %}{{ items|sort(**opts)|map(attribute='name')|join }}",
+      "autoescape": false,
+      "output": "ab"
+    },
+    {
+      "id": 432,
+      "group": "blocks",
+      "template": "{{ '%s-%s' % ('a', 'b') }} {{ '%(alpha)s' % obj }} {{ '%s-%s'|format(*names[:2]) }}",
+      "autoescape": false,
+      "output": "a-b A Bob-Ada"
+    },
+    {
+      "id": 433,
+      "group": "blocks",
+      "template": "{% macro f(a, b=2) %}{{ a }}:{{ b }}:{{ kwargs }}:{{ varargs }}{% endmacro %}{{ f(*xs,**obj) }}",
+      "autoescape": false,
+      "output": "3:1:{'alpha': 'A', 'beta': 'B'}:(2,)"
+    },
+    {
+      "id": 434,
+      "group": "blocks",
+      "template": "{{ dict(a=1,**obj) }}|{{ 3 is divisibleby(*[3]) }}|{{ ' x y '.split(**{'maxsplit':0}) }}",
+      "autoescape": false,
+      "output": "{'a': 1, 'alpha': 'A', 'beta': 'B'}|True|['x y ']"
+    },
+    {
+      "id": 435,
+      "group": "blocks",
+      "template": "{{ ','.join(*[names]) }}|{{ ('***'.count(''), 'hi'.find('')) }}",
+      "autoescape": false,
+      "output": "Bob,Ada,ada|(4, 0)"
+    },
+    {
+      "id": 436,
+      "group": "blocks",
+      "template": "{% for k,v in dict(obj, alpha='new').items() %}{{ k }}:{{ v }};{% endfor %}",
+      "autoescape": false,
+      "output": "alpha:new;beta:B;"
+    },
+    {
+      "id": 437,
+      "group": "negative-extra",
+      "template": "{% block title required %}missing{% endblock %}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 438,
+      "group": "negative-extra",
+      "template": "{% block one %}a{% endblock two %}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 439,
+      "group": "negative-extra",
+      "template": "{% block x required %}  {% endblock %}",
+      "autoescape": false,
+      "error": "TemplateRuntimeError"
+    },
+    {
+      "id": 440,
+      "group": "negative-extra",
+      "template": "{{ '\\uZZZZ' }}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 441,
+      "group": "negative-extra",
+      "template": "{{ '\\xGG' }}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 442,
+      "group": "negative-extra",
+      "template": "{{ range(*xs,*xs) }}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 443,
+      "group": "negative-extra",
+      "template": "{{ dict(**obj,k=1) }}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 444,
+      "group": "negative-extra",
+      "template": "{{ dict(alpha='x',**obj) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 445,
+      "group": "negative-extra",
+      "template": "{{ [].count(1,2) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 446,
+      "group": "negative-extra",
+      "template": "{{ 'a'.upper(bad=1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 447,
+      "group": "negative-extra",
+      "template": "{% macro msg(a) %}{{ a }}{% endmacro %}{{ msg() }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 448,
+      "group": "negative-extra",
+      "template": "{% macro msg(a) %}{{ a }}{% endmacro %}{{ msg(1,2) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 449,
+      "group": "negative-extra",
+      "template": "{% macro msg(a) %}{{ a }}{% endmacro %}{{ msg(1,oops=2) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 450,
+      "group": "negative-extra",
+      "template": "{{ missing.nope }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 451,
+      "group": "negative-extra",
+      "template": "{{ '%i'|format('abc') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 452,
+      "group": "negative-extra",
+      "template": "{{ '%s'|format(1,2) }}",
       "autoescape": false,
       "error": "TypeError"
     }

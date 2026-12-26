@@ -4,6 +4,7 @@ struct RenderOptions {
   trim_blocks : Bool
   lstrip_blocks : Bool
   strict_undefined : Bool
+  keep_trailing_newline : Bool
   fuel : Int32
   max_recursion : Int32
   max_output_size : Int32
@@ -48,6 +49,7 @@ pub fn RenderOptions::default() -> RenderOptions {
     trim_blocks: false,
     lstrip_blocks: false,
     strict_undefined: true,
+    keep_trailing_newline: true,
     fuel: 100000,
     max_recursion: 128,
     max_output_size: 16 * 1024 * 1024,
@@ -61,6 +63,26 @@ pub fn RenderOptions::default() -> RenderOptions {
     enable_multi_template: true,
     enable_loop_controls: true,
   }
+}
+
+///|
+/// Match Jinja's default undefined and final-newline handling. Other limits
+/// and sandbox settings are the same as in RenderOptions::default().
+pub fn RenderOptions::jinja() -> RenderOptions {
+  {
+    ..RenderOptions::default(),
+    strict_undefined: false,
+    keep_trailing_newline: false,
+  }
+}
+
+///|
+/// When disabled, strip one final newline from template sources.
+pub fn RenderOptions::with_keep_trailing_newline(
+  self : RenderOptions,
+  keep : Bool,
+) -> RenderOptions {
+  { ..self, keep_trailing_newline: keep, }
 }
 
 ///|
@@ -164,6 +186,7 @@ struct Environment {
     String,
     (EngineState, Value, Array[Value], Map[String, Value]) -> Value raise JinjaError,
   ]
+  globals : Map[String, Value]
   sources : Map[String, String]
   compiled : Map[String, Template]
   cache_order : Array[String]
@@ -179,7 +202,7 @@ struct Environment {
   ]
   // Only host extensions have an entry. Approval must not remove copy isolation.
   sandbox_permissions : Map[(ExtensionKind, String), Bool]
-  loader : Ref[((String) -> Result[String, String])?]
+  loader : Ref[((String) -> Result[String?, String])?]
   versioned_loader : Ref[((String) -> Result[(String, String), String])?]
   autoescape_callback : Ref[((String) -> Bool)?]
   options : Ref[RenderOptions]
@@ -188,13 +211,23 @@ struct Environment {
 ///|
 struct CompiledTemplate {
   environment : Environment
-  name : String
+  name : String?
   template : Template
 }
 
 ///|
-pub fn Environment::new() -> Environment {
-  let environment : Environment = {
+// Built-ins capture only their fixed parameters. Copy the tables so each
+// environment can independently replace or remove entries.
+let builtin_registry : Environment = {
+  let env = empty_environment(RenderOptions::default())
+  env.install_builtins()
+  env
+}
+
+///|
+fn empty_environment(options : RenderOptions) -> Environment {
+  {
+    globals: Map([]),
     sources: Map([]),
     compiled: Map([]),
     cache_order: [],
@@ -207,10 +240,41 @@ pub fn Environment::new() -> Environment {
     loader: { val: None, },
     versioned_loader: { val: None, },
     autoescape_callback: { val: None, },
-    options: { val: RenderOptions::default(), },
+    options: Ref(options),
   }
-  environment.install_builtins()
-  environment
+}
+
+///|
+/// Create an isolated registry. Use options=RenderOptions::jinja() to opt
+/// into Jinja's more permissive handling of missing values.
+pub fn Environment::new(
+  options~ : RenderOptions = RenderOptions::default(),
+) -> Environment {
+  {
+    ..empty_environment(options),
+    filters: builtin_registry.filters.copy(),
+    functions: builtin_registry.functions.copy(),
+    tests: builtin_registry.tests.copy(),
+  }
+}
+
+///|
+/// Register a snapshot of a value visible to templates and imported modules.
+/// Local variables and render data take precedence.
+pub fn[T : ToJson] Environment::add_global(
+  self : Environment,
+  name : String,
+  value : T,
+) -> Unit raise JinjaError {
+  self.globals[name] = value_from_json(
+    value.to_json(),
+    self.options.val.max_recursion,
+  )
+}
+
+///|
+pub fn Environment::remove_global(self : Environment, name : String) -> Unit {
+  self.globals.remove(name)
 }
 
 ///|
@@ -220,11 +284,6 @@ pub fn Environment::set_options(
 ) -> Unit {
   self.options.val = options
   self.clear_cache()
-}
-
-///|
-fn Environment::options(self : Environment) -> RenderOptions {
-  self.options.val
 }
 
 ///|
@@ -260,6 +319,21 @@ pub fn Environment::clear_autoescape_callback(self : Environment) -> Unit {
 pub fn Environment::set_loader(
   self : Environment,
   loader : (String) -> Result[String, String],
+) -> Unit {
+  self.set_optional_loader(name => {
+    match loader(name) {
+      Ok(s) => Ok(Some(s))
+      Err(message) => Err(message)
+    }
+  })
+}
+
+///|
+/// Return Ok(None) for an absent template. Only absence allows the next
+/// candidate or an 'ignore missing' include. Errors always propagate.
+pub fn Environment::set_optional_loader(
+  self : Environment,
+  loader : (String) -> Result[String?, String],
 ) -> Unit {
   self.clear_loader_cache()
   self.loader.val = Some(loader)
@@ -511,17 +585,28 @@ fn Environment::resolve_template(
   self : Environment,
   name : String,
 ) -> Template raise JinjaError {
+  guard self.find_template(name) is Some(template) else {
+    raise RenderError("Template not found: " + name)
+  }
+  template
+}
+
+///|
+fn Environment::find_template(
+  self : Environment,
+  name : String,
+) -> Template? raise JinjaError {
   validate_template_name(name)
   if self.loader_sources.contains(name) || !self.sources.contains(name) {
     match self.versioned_loader.val {
-      Some(loader) => return self.resolve_versioned_template(name, loader)
+      Some(loader) => return Some(self.resolve_versioned_template(name, loader))
       None => ()
     }
   }
   match self.compiled.get(name) {
     Some(template) => {
       self.touch_cache(name)
-      template
+      Some(template)
     }
     None => {
       let (source, from_loader) = match self.sources.get(name) {
@@ -530,10 +615,11 @@ fn Environment::resolve_template(
           match self.loader.val {
             Some(loader) =>
               match loader(name) {
-                Ok(source) => (source, true)
+                Ok(Some(source)) => (source, true)
+                Ok(None) => return None
                 Err(message) => raise RenderError(message)
               }
-            None => raise RenderError("Template not found: " + name)
+            None => return None
           }
       }
       let template = self.compile_source(name, source)
@@ -544,7 +630,7 @@ fn Environment::resolve_template(
       if from_loader && self.options.val.max_cache_size > 0 {
         self.loader_sources[name] = true
       }
-      template
+      Some(template)
     }
   }
 }
@@ -588,7 +674,7 @@ fn Environment::compile_source(
     )
   }
   parse(
-    tokenize(preprocess_whitespace(source, self.options.val)),
+    tokenize(source, self.options.val),
     max_depth=self.options.val.max_parse_depth,
     enable_macros=self.options.val.enable_macros,
     enable_multi_template=self.options.val.enable_multi_template,
@@ -615,6 +701,9 @@ fn Environment::remove_cache_order(self : Environment, name : String) -> Unit {
 
 ///|
 fn Environment::touch_cache(self : Environment, name : String) -> Unit {
+  if self.cache_order.last() == Some(name) {
+    return
+  }
   self.remove_cache_order(name)
   self.cache_order.push(name)
 }
@@ -645,114 +734,63 @@ fn Environment::cache_template(
 }
 
 ///|
-/// Apply environment-level `trim_blocks` and `lstrip_blocks` before lexing.
-/// Explicit Jinja `-` markers remain handled by the lexer/parser.
-fn preprocess_whitespace(source : String, options : RenderOptions) -> String {
-  if !options.trim_blocks && !options.lstrip_blocks {
-    return source
-  }
-  let chars = source.to_array()
-  let out : Array[Char] = []
-  let mut i = 0
-  while i < chars.length() {
-    if i + 1 < chars.length() && chars[i] == '{' && chars[i + 1] == '%' {
-      if options.lstrip_blocks {
-        lstrip_block_indentation(out)
-      }
-      match match_named_block_tag(chars, i, "raw") {
-        Some(opening) =>
-          match find_named_block_tag(chars, opening.next_index, "endraw") {
-            Some((content_end, closing)) => {
-              for index in i..<opening.next_index {
-                out.push(chars[index])
-              }
-              i = opening.next_index
-              if options.trim_blocks {
-                i = skip_one_newline(chars, i)
-              }
-              for index in i..<content_end {
-                out.push(chars[index])
-              }
-              if options.lstrip_blocks {
-                lstrip_block_indentation(out)
-              }
-              for index in content_end..<closing.next_index {
-                out.push(chars[index])
-              }
-              i = closing.next_index
-              if options.trim_blocks {
-                i = skip_one_newline(chars, i)
-              }
-              continue
-            }
-            None => ()
-          }
-        None => ()
-      }
-      let mut end = i + 2
-      while end + 1 < chars.length() &&
-            !(chars[end] == '%' && chars[end + 1] == '}') {
-        end += 1
-      }
-      if end + 1 >= chars.length() {
-        // Let the lexer produce the typed unterminated-tag error.
-        while i < chars.length() {
-          out.push(chars[i])
-          i += 1
-        }
-        break
-      }
-      for index in i..<(end + 2) {
-        out.push(chars[index])
-      }
-      i = end + 2
-      if options.trim_blocks {
-        i = skip_one_newline(chars, i)
-      }
-    } else {
-      out.push(chars[i])
-      i += 1
-    }
-  }
-  String::from_array(out)
-}
-
-///|
-fn lstrip_block_indentation(out : Array[Char]) -> Unit {
-  let mut line_is_indentation = true
-  let mut cursor = out.length() - 1
-  while cursor >= 0 {
-    match out[cursor] {
-      '\n' | '\r' => break
-      ' ' | '\t' => cursor -= 1
-      _ => {
-        line_is_indentation = false
-        break
-      }
-    }
-  }
-  if line_is_indentation {
-    while out.length() > 0 {
-      match out.last() {
-        Some(' ') | Some('\t') => ignore(out.pop())
-        _ => break
-      }
-    }
+/// Compile a string without adding it to the named template cache. The
+/// returned template uses this environment's globals, loaders and filters.
+pub fn Environment::from_string(
+  self : Environment,
+  source : String,
+) -> CompiledTemplate raise JinjaError {
+  let name = "<string>"
+  {
+    environment: self,
+    name: None,
+    template: self.compile_source(name, source),
   }
 }
 
 ///|
-fn skip_one_newline(chars : Array[Char], start : Int32) -> Int32 {
-  let mut index = start
-  if index < chars.length() && chars[index] == '\r' {
-    index += 1
-    if index < chars.length() && chars[index] == '\n' {
-      index += 1
-    }
-  } else if index < chars.length() && chars[index] == '\n' {
-    index += 1
+/// Render an inline template once. For repeated renders, use from_string.
+pub fn[T : ToJson] Environment::render_string(
+  self : Environment,
+  source : String,
+  data : T,
+) -> String raise JinjaError {
+  self.from_string(source).render(data)
+}
+
+///|
+/// Render a string with the built-in filters and the supplied data.
+pub fn[T : ToJson] render(
+  source : String,
+  data : T,
+  options~ : RenderOptions = RenderOptions::default(),
+) -> String raise JinjaError {
+  Environment::new(options~).render_string(source, data)
+}
+
+///|
+/// Load the first available template, preserving the order of candidates.
+pub fn Environment::select_template(
+  self : Environment,
+  names : Array[String],
+) -> CompiledTemplate raise JinjaError {
+  guard self.find_first(names) is Some(t) else {
+    raise RenderError("Template not found: " + names.join(", "))
   }
-  index
+  t
+}
+
+///|
+fn Environment::find_first(
+  self : Environment,
+  names : Array[String],
+) -> CompiledTemplate? raise JinjaError {
+  for name in names {
+    if self.find_template(name) is Some(template) {
+      return Some({ environment: self, name: Some(name), template, })
+    }
+  }
+  None
 }
 
 ///|
@@ -761,7 +799,7 @@ pub fn Environment::get_template(
   name : String,
 ) -> CompiledTemplate raise JinjaError {
   let template = self.resolve_template(name)
-  { environment: self, name, template, }
+  { environment: self, name: Some(name), template, }
 }
 
 ///|
@@ -786,11 +824,9 @@ pub fn CompiledTemplate::render_json(
   self : CompiledTemplate,
   value : Json,
 ) -> String raise JinjaError {
-  let context = context_from_json(
-    value,
-    self.environment.options().max_recursion,
-  )
-  render_compiled(self.template, context, self.environment, self.name)
+  let output = RenderOutput::Buffered(StringBuilder())
+  self.render_into(value, output)
+  output.to_string()
 }
 
 ///|
@@ -800,11 +836,7 @@ pub fn CompiledTemplate::render_json_to(
   value : Json,
   write : (String) -> Unit,
 ) -> Unit raise JinjaError {
-  let context = context_from_json(
-    value,
-    self.environment.options().max_recursion,
-  )
-  render_compiled_to(self.template, context, self.environment, self.name, write)
+  self.render_into(value, Streaming(write))
 }
 
 ///|

@@ -5,7 +5,7 @@ priv struct Context {
 
 ///|
 fn Context::new(root : Map[String, Value]) -> Context {
-  { scopes: [root.copy()], }
+  { scopes: [root], }
 }
 
 ///|
@@ -31,36 +31,34 @@ fn Context::resolve(
   path : VarPath,
   state : EngineState,
 ) -> Value raise JinjaError {
-  let name = path.parts.join(".")
-  if state.macros.contains(name) {
-    return ObjectValue(FunctionRef(name))
-  }
-  for index = self.scopes.length() - 1; index >= 0; index = index - 1 {
-    if self.scopes[index].get(path.parts[0]) is Some(value) {
-      let mut current = value
-      for part in path.parts[1:] {
-        current = get_attribute(state, current, part, items=true)
-      }
-      return current
+  let key = path.parts[0]
+  let mut current : Value = Undefined
+  for i = self.scopes.length() - 1; i >= 0; i = i - 1 {
+    if self.scopes[i].get(key) is Some(value) {
+      current = value
+      break
+    }
+  } nobreak {
+    if state.environment.globals.get(key) is Some(value) {
+      current = value
+    } else if state.environment.functions.contains(key) {
+      current = ObjectValue(FunctionRef(key))
+    } else if path.parts.length() > 1 &&
+      state.environment.functions.contains(path.parts.join(".")) {
+      return ObjectValue(FunctionRef(path.parts.join(".")))
     }
   }
-  if state.environment.functions.contains(name) {
-    return ObjectValue(FunctionRef(name))
+  for part in path.parts[1:] {
+    current = get_attribute(state, current, part, items=true)
   }
-  if path.parts.length() > 1 {
-    raise RenderError("Undefined variable: " + path.parts[0])
-  }
-  Undefined
+  current
 }
 
 ///|
-fn Context::snapshot(self : Context) -> Array[Map[String, Value]] {
-  self.scopes.map(scope => scope.copy())
-}
-
-///|
-fn Context::copy(self : Context) -> Context {
-  { scopes: self.snapshot(), }
+fn Context::child(self : Context, with_context : Bool) -> Context {
+  let scopes = if with_context { self.scopes.copy() } else { [] }
+  scopes.push(Map([]))
+  { scopes, }
 }
 
 ///|
@@ -70,12 +68,27 @@ priv struct BlockFrame {
 }
 
 ///|
-priv struct MacroDefinition {
+// Values store just the handle. Captured scopes stay in the render state,
+// so recursive macros cannot form reference cycles or escape to a later render.
+priv struct MacroHandle {
+  index : Int32
   name : String
-  params : Array[MacroParam]
-  body : Array[Expr]
+  signature : MacroBody
+}
+
+///|
+priv struct MacroDefinition {
+  handle : MacroHandle
+  source : String
+  blocks : BlockContext
   captured : Array[Map[String, Value]]
-  library : Int32?
+}
+
+///|
+priv struct BlockContext {
+  root : Context
+  chains : Map[String, Array[(String, Array[Expr])]]
+  stack : Array[BlockFrame]
 }
 
 ///|
@@ -85,10 +98,10 @@ priv struct EngineState {
   mut fuel : Int32
   mut recursion : Int32
   mut output_size : Int32
-  block_chains : Map[String, Array[Array[Expr]]]
-  block_stack : Array[BlockFrame]
-  mut macros : Map[String, MacroDefinition]
-  libraries : Array[Map[String, MacroDefinition]]
+  mut source_name : String
+  mut blocks : BlockContext
+  macros : Array[MacroDefinition]
+  loops : Array[LoopFrame]
   namespaces : Array[Map[String, Value]]
   template_stack : Array[String]
 }
@@ -163,146 +176,157 @@ fn write_checked(
 }
 
 ///|
-fn render_compiled(
-  template : Template,
-  root : Map[String, Value],
-  environment : Environment,
-  name : String,
-) -> String raise JinjaError {
-  let output = RenderOutput::Buffered(StringBuilder())
-  render_compiled_into(template, root, environment, name, output) catch {
-    RenderError(message) =>
-      raise RenderError("Template '" + name + "': " + message)
-    error => raise error
-  }
-  output.to_string()
-}
-
-///|
-fn render_compiled_to(
-  template : Template,
-  root : Map[String, Value],
-  environment : Environment,
-  name : String,
-  write : (String) -> Unit,
-) -> Unit raise JinjaError {
-  render_compiled_into(
-    template,
-    root,
-    environment,
-    name,
-    RenderOutput::Streaming(write),
-  ) catch {
-    RenderError(message) =>
-      raise RenderError("Template '" + name + "': " + message)
-    error => raise error
-  }
-}
-
-///|
-fn render_compiled_into(
-  template : Template,
-  root : Map[String, Value],
-  environment : Environment,
-  name : String,
+fn CompiledTemplate::render_into(
+  self : CompiledTemplate,
+  value : Json,
   output : RenderOutput,
 ) -> Unit raise JinjaError {
-  let (root_template, chains, prefixes) = resolve_inheritance(
-    template, environment,
-  )
+  let environment = self.environment
+  let name = self.name.unwrap_or("<string>")
   let options = environment.options_for(name)
+  let root = context_from_json(value, options.max_recursion)
   let state : EngineState = {
     environment,
     options,
     fuel: options.fuel,
     recursion: 0,
     output_size: 0,
-    block_chains: chains,
-    block_stack: [],
-    macros: Map([]),
-    libraries: [],
+    macros: [],
+    loops: [],
     namespaces: [],
-    template_stack: [name],
+    template_stack: match self.name {
+      Some(key) => [key]
+      None => []
+    },
+    source_name: name,
+    blocks: { root: Context::new(root), chains: Map([]), stack: [], },
   }
-  let context = Context::new(root)
-  for prefix in prefixes {
-    ignore(render_engine_nodes(prefix, context, state, output))
+  ignore(render_document(self.template, Context::new(root), state, output)) catch {
+    RenderError(message) =>
+      raise RenderError("Template '" + name + "': " + message)
+    error => raise error
   }
-  ignore(render_engine_nodes(root_template.body, context, state, output))
 }
 
 ///|
-fn resolve_inheritance(
+fn template_name(
+  expr : Expr,
+  context : Context,
+  state : EngineState,
+) -> String raise JinjaError {
+  let value = eval_engine_expr(expr, context, state)
+  reject_undefined(value, state, "template name")
+  guard value.as_string() is Some(name) else {
+    raise RenderError("Expected template name")
+  }
+  name
+}
+
+///|
+fn render_document(
   template : Template,
-  environment : Environment,
-) -> (Template, Map[String, Array[Array[Expr]]], Array[Array[Expr]]) raise JinjaError {
-  let templates : Array[Template] = [template]
+  context : Context,
+  state : EngineState,
+  output : RenderOutput,
+) -> Flow raise JinjaError {
   let mut current = template
-  let seen : Map[String, Bool] = Map([])
-  let mut inheritance_depth = 0
-  while current.parent is Some(parent_name) {
-    inheritance_depth += 1
-    if inheritance_depth > environment.options().max_include_depth {
+  let mut parents = 0
+  while true {
+    for name, block in current.blocks {
+      let body = (state.source_name, block.body)
+      match state.blocks.chains.get(name) {
+        Some(chain) => chain.push(body)
+        None => state.blocks.chains[name] = [body]
+      }
+    }
+    guard current.parent is Some(expr) else { break }
+    if parents >= state.options.max_include_depth {
       raise RenderError("Template inheritance depth limit exceeded")
     }
-    if seen.contains(parent_name) {
-      raise RenderError("Template inheritance cycle at: " + parent_name)
+    ignore(render_engine_nodes(current.prefix, context, state, output))
+    let name = template_name(expr, context, state)
+    if state.template_stack.contains(name) {
+      raise RenderError("Template inheritance cycle at: " + name)
     }
-    seen[parent_name] = true
-    current = environment.resolve_template(parent_name)
-    templates.push(current)
+    let parent = state.environment.resolve_template(name)
+    ignore(render_engine_nodes(current.setup, context, state, output))
+    state.template_stack.push(name)
+    state.source_name = name
+    parents += 1
+    current = parent
   }
-  let chains : Map[String, Array[Array[Expr]]] = Map([])
-  let prefixes : Array[Array[Expr]] = []
-  for item in templates {
-    if !item.prefix.is_empty() {
-      prefixes.push(item.prefix)
-    }
-    let blocks = collect_blocks(item.body)
-    for name, body in blocks {
-      match chains.get(name) {
-        Some(chain) => chain.push(body)
-        None => chains[name] = [body]
-      }
-    }
+  let flow = render_engine_nodes(current.body, context, state, output)
+  for _ in 0..<parents {
+    ignore(state.template_stack.pop())
   }
-  (current, chains, prefixes)
+  flow
 }
 
 ///|
-fn collect_blocks(nodes : Array[Expr]) -> Map[String, Array[Expr]] {
-  let blocks : Map[String, Array[Expr]] = Map([])
-  collect_blocks_into(nodes, blocks)
-  blocks
+fn render_dependency(
+  t : CompiledTemplate,
+  context : Context,
+  state : EngineState,
+  output : RenderOutput,
+) -> Flow raise JinjaError {
+  guard t.name is Some(name) else {
+    raise RenderError("Expected a named dependency")
+  }
+  if state.template_stack.length() >= state.options.max_include_depth {
+    raise RenderError("Template include depth limit exceeded")
+  }
+  if state.template_stack.contains(name) {
+    raise RenderError(
+      "Template include cycle: " +
+      state.template_stack.join(" -> ") +
+      " -> " +
+      name,
+    )
+  }
+  state.enter()
+  state.template_stack.push(name)
+  let nested : EngineState = {
+    ..state,
+    options: state.environment.options_for(name),
+    blocks: {
+      root: { scopes: context.scopes.copy(), },
+      chains: Map([]),
+      stack: [],
+    },
+    source_name: name,
+  }
+  let flow = render_document(t.template, context, nested, output) catch {
+    RenderError(message) =>
+      raise RenderError("Template '" + name + "': " + message)
+    e => raise e
+  }
+  state.fuel = nested.fuel
+  state.output_size = nested.output_size
+  ignore(state.template_stack.pop())
+  state.leave()
+  flow
 }
 
 ///|
-fn collect_blocks_into(
-  nodes : Array[Expr],
-  blocks : Map[String, Array[Expr]],
-) -> Unit {
-  for node in nodes {
-    match node {
-      BlockNode(name, body) => {
-        blocks[name] = body
-        collect_blocks_into(body, blocks)
-      }
-      IfBlock(_, then_body, else_body) => {
-        collect_blocks_into(then_body, blocks)
-        collect_blocks_into(else_body, blocks)
-      }
-      ForBlock(_, _, _, body, else_body) => {
-        collect_blocks_into(body, blocks)
-        collect_blocks_into(else_body, blocks)
-      }
-      WithBlock(_, body)
-      | Capture(_, _, body)
-      | Autoescape(_, body)
-      | MacroDef(_, _, body)
-      | CallBlock(_, body) => collect_blocks_into(body, blocks)
-      _ => ()
+fn import_module(
+  source : Expr,
+  with_context : Bool,
+  context : Context,
+  state : EngineState,
+) -> Map[String, Value] raise JinjaError {
+  let t = state.environment.get_template(template_name(source, context, state))
+  let imported = context.child(with_context)
+  let before = state.output_size
+  ignore(render_dependency(t, imported, state, Streaming(_ => ())))
+  state.output_size = before
+  let exports = imported.scopes[imported.scopes.length() - 1]
+  let public : Map[String, Value] = Map([])
+  for key, value in exports {
+    if !key.has_prefix("_") {
+      public[key] = value
     }
   }
+  public
 }
 
 ///|
@@ -315,17 +339,7 @@ fn render_engine_nodes(
   for node in nodes {
     state.consume(1)
     match node {
-      TextNode(text, strip_start, strip_end) => {
-        let mut rendered = text
-        if strip_start {
-          rendered = trim_ws_start(rendered)
-        }
-        if strip_end {
-          rendered = trim_ws_end(rendered)
-        }
-        write_checked(output, rendered, state)
-      }
-      RawText(text) => write_checked(output, text, state)
+      TextNode(text) => write_checked(output, text, state)
       Output(expr, span) =>
         try {
           let value = eval_engine_expr(expr, context, state)
@@ -363,126 +377,74 @@ fn render_engine_nodes(
           return flow
         }
       }
-      ForBlock(names, iterable, predicate, body, else_body) => {
-        let sequence = eval_engine_expr(iterable, context, state)
-        let all = iterable_items(sequence, state)
-        let items = match predicate {
-          None => all
-          Some(condition) =>
-            all.filter(item => {
-              context.push_values(loop_bindings(names, item, state))
-              let result = eval_engine_expr(condition, context, state)
-              context.pop()
-              reject_undefined(result, state, "loop condition")
-              is_truthy(result)
-            })
-        }
-        if items.is_empty() {
-          let flow = render_nested_nodes(else_body, context, state, output)
-          if flow != Normal {
-            return flow
-          }
-        }
-        for index, item in items {
-          state.consume(1)
-          let scope = loop_bindings(names, item, state)
-          scope["loop"] = MapValue({
-            "index": IntValue(index + 1),
-            "index0": IntValue(index),
-            "revindex": IntValue(items.length() - index),
-            "revindex0": IntValue(items.length() - index - 1),
-            "first": BoolValue(index == 0),
-            "last": BoolValue(index == items.length() - 1),
-            "length": IntValue(items.length()),
-          })
-          let flow = render_scope(scope, body, context, state, output)
-          if flow == BreakFlow {
-            break
-          }
-        }
-      }
-      IncludeNode(name, with_context, optional) => {
-        if optional &&
-          !state.environment.sources.contains(name) &&
-          state.environment.loader.val is None &&
-          state.environment.versioned_loader.val is None {
-          validate_template_name(name)
-          continue
-        }
-        if state.template_stack.length() >= state.options.max_include_depth {
-          raise RenderError("Template include depth limit exceeded")
-        }
-        if state.template_stack.contains(name) {
-          raise RenderError(
-            "Template include cycle: " +
-            state.template_stack.join(" -> ") +
-            " -> " +
-            name,
-          )
-        }
-        state.enter()
-        state.template_stack.push(name)
-        let included = state.environment.resolve_template(name)
-        let (included_root, included_chains, included_prefixes) = resolve_inheritance(
-          included,
-          state.environment,
-        )
-        let nested : EngineState = {
-          ..state,
-          options: state.environment.options_for(name),
-          macros: if with_context {
-            state.macros.copy()
-          } else {
-            Map([])
-          },
-          block_chains: included_chains,
-          block_stack: [],
-        }
-        let include_context = if with_context {
-          context.copy()
-        } else {
-          Context::new(Map([]))
-        }
-        for prefix in included_prefixes {
-          ignore(render_engine_nodes(prefix, include_context, nested, output))
-        }
-        let flow = render_engine_nodes(
-          included_root.body,
-          include_context,
-          nested,
-          output,
-        ) catch {
-          RenderError(message) => {
-            ignore(state.template_stack.pop())
-            state.leave()
-            raise RenderError("Template '" + name + "': " + message)
-          }
-          error => {
-            ignore(state.template_stack.pop())
-            state.leave()
-            raise error
-          }
-        }
-        state.fuel = nested.fuel
-        state.output_size = nested.output_size
-        ignore(state.template_stack.pop())
-        state.leave()
+      ForBlock(spec) => {
+        let sequence = eval_engine_expr(spec.iterable, context, state)
+        let flow = render_loop(spec, sequence, 0, context, state, output)
         if flow != Normal {
           return flow
         }
       }
-      BlockNode(name, body) => {
-        let chain = match state.block_chains.get(name) {
-          Some(chain) => chain
-          None => [body]
+      IncludeNode(source, with_context, optional) => {
+        let value = eval_engine_expr(source, context, state)
+        reject_undefined(value, state, "include")
+        let names : Array[String] = match value {
+          StrValue(s) | SafeStr(s) => [s]
+          ListValue(items) | ObjectValue(Tuple(items, _)) => {
+            state.consume(items.length())
+            items.map(item => {
+              match item {
+                StrValue(name) | SafeStr(name) => name
+                _ => raise RenderError("Expected template name in include list")
+              }
+            })
+          }
+          _ => raise RenderError("Expected template name or list")
         }
-        let flow = render_block(name, 0, chain, context, state, output)
+        guard state.environment.find_first(names) is Some(t) else {
+          if optional {
+            continue
+          }
+          raise RenderError("Template not found: " + names.join(", "))
+        }
+        let flow = render_dependency(
+          t,
+          context.child(with_context),
+          state,
+          output,
+        )
+        if flow != Normal {
+          return flow
+        }
+      }
+      BlockNode(name, block) => {
+        guard state.blocks.chains.get(name) is Some(chain) else {
+          raise RenderError("Unknown block: " + name)
+        }
+        if block.required && chain.length() == 1 {
+          raise RenderError("Required block not overridden: " + name)
+        }
+        let scope : Context = if block.scoped {
+          context
+        } else {
+          { scopes: state.blocks.root.scopes.copy(), }
+        }
+        let flow = render_block(name, 0, chain, scope, state, output)
         if flow != Normal {
           return flow
         }
       }
       SetStmt(name, value) =>
         context.set(name, eval_engine_expr(value, context, state))
+      Unpack(names, expr) => {
+        let fields = loop_bindings(
+          names,
+          eval_engine_expr(expr, context, state),
+          state,
+        )
+        for name, item in fields {
+          context.set(name, item)
+        }
+      }
       SetAttribute(name, field, expr) => {
         guard context.resolve({ parts: [name], }, state) is MapValue(ns) &&
           state.namespaces.any(m => physical_equal(m, ns)) else {
@@ -545,28 +507,11 @@ fn render_engine_nodes(
           return flow
         }
       }
-      MacroDef(name, params, body) =>
-        state.macros[name] = {
-          name,
-          params,
-          body,
-          captured: context.scopes.copy(),
-          library: None,
-        }
-      CallBlock(call, body) => {
-        let previous = state.macros.get("caller")
-        state.macros["caller"] = {
-          name: "caller",
-          params: [],
-          body,
-          captured: context.scopes.copy(),
-          library: None,
-        }
-        let rendered = eval_engine_function(call, context, state)
-        match previous {
-          Some(caller) => state.macros["caller"] = caller
-          None => state.macros.remove("caller")
-        }
+      MacroDef(name, signature) =>
+        context.set(name, register_macro(name, signature, context, state))
+      CallBlock(call, signature) => {
+        let caller = register_macro("caller", signature, context, state)
+        let rendered = eval_engine_function(call, context, state, caller~)
         write_checked(
           output,
           render_text(
@@ -577,10 +522,19 @@ fn render_engine_nodes(
           state,
         )
       }
-      ImportNode(filename, import_name) =>
-        register_imported_macros(filename, Some(import_name), None, state)
-      FromImportNode(filename, names) =>
-        register_imported_macros(filename, None, Some(names), state)
+      ImportNode(source, local_name, with_context) => {
+        let exports = import_module(source, with_context, context, state)
+        context.set(local_name, ObjectValue(Module(exports)))
+      }
+      FromImportNode(source, names, with_context) => {
+        let exports = import_module(source, with_context, context, state)
+        for (name, local_name) in names {
+          guard exports.get(name) is Some(value) else {
+            raise RenderError("Template does not export macro " + name)
+          }
+          context.set(local_name, value)
+        }
+      }
       Break => return BreakFlow
       Continue => return ContinueFlow
       ExtendsNode(_) =>
@@ -599,12 +553,9 @@ fn render_scope(
   state : EngineState,
   output : RenderOutput,
 ) -> Flow raise JinjaError {
-  let outer = state.macros
-  state.macros = outer.copy()
   context.push_values(scope)
   let flow = render_nested_nodes(nodes, context, state, output)
   context.pop()
-  state.macros = outer
   flow
 }
 
@@ -625,7 +576,7 @@ fn render_nested_nodes(
 fn render_block(
   name : String,
   index : Int32,
-  chain : Array[Array[Expr]],
+  chain : Array[(String, Array[Expr])],
   context : Context,
   state : EngineState,
   output : RenderOutput,
@@ -633,9 +584,13 @@ fn render_block(
   if index >= chain.length() {
     return Normal
   }
-  state.block_stack.push({ name, index, })
-  let flow = render_scope(Map([]), chain[index], context, state, output)
-  ignore(state.block_stack.pop())
+  state.blocks.stack.push({ name, index, })
+  let previous = state.source_name
+  let (source, body) = chain[index]
+  state.source_name = source
+  let flow = render_scope(Map([]), body, context, state, output)
+  state.source_name = previous
+  ignore(state.blocks.stack.pop())
   flow
 }
 
@@ -660,6 +615,10 @@ fn eval_expression(
 ) -> Value raise JinjaError {
   match expression {
     Literal(value) => value
+    TupleLiteral(fields) =>
+      ObjectValue(
+        Tuple(fields.map(e => eval_engine_expr(e, context, state)), false),
+      )
     ListLiteral(expressions) =>
       ListValue(
         expressions.map(expression => {
@@ -726,7 +685,7 @@ fn eval_expression(
       } else {
         match fallback {
           Some(otherwise) => eval_engine_expr(otherwise, context, state)
-          None => StrValue("")
+          None => ObjectValue(SilentUndefined)
         }
       }
     }
@@ -737,11 +696,16 @@ fn eval_expression(
         key,
         items=true,
       )
-    Index(base, key) =>
-      lookup(
-        eval_engine_expr(base, context, state),
-        eval_engine_expr(key, context, state),
-      )
+    Index(base, key) => {
+      let container = eval_engine_expr(base, context, state)
+      let index = eval_engine_expr(key, context, state)
+      let item = lookup(container, index)
+      if item is Undefined && index.as_string() is Some(name) {
+        get_attribute(state, container, name)
+      } else {
+        item
+      }
+    }
     Slice(base, start, stop, step) => {
       let value = eval_engine_expr(base, context, state)
       let bound = fn(expr : Expr?) -> Int32? raise JinjaError {
@@ -760,21 +724,18 @@ fn eval_expression(
         state,
       )
     }
-    TestCall(subject, name, negated, argument_exprs, keyword_exprs) => {
+    TestCall(subject, name, negated, argument_exprs) => {
       let value = eval_engine_expr(subject, context, state)
-      let arguments = eval_engine_arguments(argument_exprs, context, state)
-      let keywords = eval_engine_keywords(keyword_exprs, context, state)
+      let (arguments, keywords) = eval_arguments(argument_exprs, context, state)
       let passed = run_test(state, name, value, arguments, keywords)
       BoolValue(if negated { !passed } else { passed })
     }
     FunctionCall(call) => eval_engine_function(call, context, state)
-    Invoke(base, args, kwargs) =>
-      invoke_value(
-        eval_engine_expr(base, context, state),
-        eval_engine_arguments(args, context, state),
-        eval_engine_keywords(kwargs, context, state),
-        state,
-      )
+    Invoke(base, args) => {
+      let callee = eval_engine_expr(base, context, state)
+      let (values, keywords) = eval_arguments(args, context, state)
+      invoke_value(callee, values, keywords, state)
+    }
     FilterChain(base, calls) =>
       apply_filters(
         eval_engine_expr(base, context, state),
@@ -795,8 +756,7 @@ fn apply_filters(
 ) -> Value raise JinjaError {
   let mut value = base
   for call in calls {
-    let args = eval_engine_arguments(call.args, context, state)
-    let kwargs = eval_engine_keywords(call.kwargs, context, state)
+    let (args, kwargs) = eval_arguments(call.args, context, state)
     value = run_filter(state, call.name, value, args, kwargs)
   }
   value
@@ -887,39 +847,48 @@ fn eval_comparison_chain(
 }
 
 ///|
-fn eval_engine_arguments(
-  expressions : Array[Expr],
+fn eval_arguments(
+  arguments : Array[Argument],
   context : Context,
   state : EngineState,
-) -> Array[Value] raise JinjaError {
-  let values : Array[Value] = []
-  for expression in expressions {
-    let value = eval_engine_expr(expression, context, state)
+) -> (Array[Value], Map[String, Value]) raise JinjaError {
+  let values = []
+  let keywords = Map([])
+  for argument in arguments {
+    let expr = match argument {
+      Positional(e) | Named(_, e) | Spread(e) | SpreadKeywords(e) => e
+    }
+    let value = eval_engine_expr(expr, context, state)
     reject_undefined(value, state, "function argument")
-    values.push(value)
+    match argument {
+      Positional(_) => values.push(value)
+      Named(key, _) => keywords[key] = value
+      Spread(_) => {
+        let items = iterable_items(value, state)
+        state.consume(items.length())
+        values.append(items)
+      }
+      SpreadKeywords(_) => {
+        guard value is MapValue(fields) else {
+          raise RenderError("Expected a mapping for ** arguments")
+        }
+        state.consume(fields.length())
+        for key, item in fields {
+          if keywords.contains(key) {
+            raise RenderError("Duplicate keyword argument: " + key)
+          }
+          keywords[key] = item
+        }
+      }
+    }
   }
-  values
-}
-
-///|
-fn eval_engine_keywords(
-  expressions : Map[String, Expr],
-  context : Context,
-  state : EngineState,
-) -> Map[String, Value] raise JinjaError {
-  let values : Map[String, Value] = Map([])
-  for name, expression in expressions {
-    let value = eval_engine_expr(expression, context, state)
-    reject_undefined(value, state, "keyword argument")
-    values[name] = value
-  }
-  values
+  (values, keywords)
 }
 
 ///|
 fn extension_context(state : EngineState) -> ExtensionContext {
   {
-    template_name: state.template_stack.last().unwrap_or(""),
+    template_name: state.source_name,
     autoescape: state.options.autoescape,
     sandboxed: state.options.sandboxed,
   }
@@ -975,8 +944,19 @@ fn deep_clone_value(
     ObjectValue(obj) => {
       state.enter()
       let cloned : TemplateObject = match obj {
-        Pair(a, b, group) =>
-          Pair(deep_clone_value(state, a), deep_clone_value(state, b), group)
+        Tuple(items, group) => {
+          state.consume(items.length())
+          Tuple(items.map(v => deep_clone_value(state, v)), group)
+        }
+        Module(exports) => Module(deep_clone_map(state, exports))
+        SilentUndefined | Macro(_) => obj
+        Loop(info, index) => {
+          state.consume(info.items.length())
+          Loop(
+            { ..info, items: info.items.map(v => deep_clone_value(state, v)), },
+            index,
+          )
+        }
         FunctionRef(_) => obj
         Method(base, key) => Method(deep_clone_value(state, base), key)
         Cycler(items, pos) => {
@@ -1010,15 +990,16 @@ fn eval_engine_function(
   call : Call,
   context : Context,
   state : EngineState,
+  caller? : Value,
 ) -> Value raise JinjaError {
   if call.name == "super" {
-    if !call.args.is_empty() || !call.kwargs.is_empty() {
+    if !call.args.is_empty() {
       raise RenderError("super does not accept arguments")
     }
-    guard state.block_stack.last() is Some(frame) else {
+    guard state.blocks.stack.last() is Some(frame) else {
       raise RenderError("super() can only be used inside a block")
     }
-    guard state.block_chains.get(frame.name) is Some(chain) else {
+    guard state.blocks.chains.get(frame.name) is Some(chain) else {
       return SafeStr("")
     }
     let before_size = state.output_size
@@ -1030,11 +1011,11 @@ fn eval_engine_function(
     return SafeStr(output.to_string())
   }
   if call.name.has_prefix("self.") {
-    if !call.args.is_empty() || !call.kwargs.is_empty() {
+    if !call.args.is_empty() {
       raise RenderError("self block calls do not accept arguments")
     }
     let block_name = call.name[5:].to_owned()
-    guard state.block_chains.get(block_name) is Some(chain) else {
+    guard state.blocks.chains.get(block_name) is Some(chain) else {
       raise RenderError("Unknown block: " + block_name)
     }
     let before_size = state.output_size
@@ -1043,9 +1024,18 @@ fn eval_engine_function(
     state.output_size = before_size
     return SafeStr(output.to_string())
   }
-  let arguments = eval_engine_arguments(call.args, context, state)
-  let keywords = eval_engine_keywords(call.kwargs, context, state)
-  let parts = call.name.split(".").map(s => s.to_owned()).to_array()
+  let (arguments, keywords) = eval_arguments(call.args, context, state)
+  if caller is Some(v) {
+    if keywords.contains("caller") {
+      raise RenderError("Duplicate macro argument: caller")
+    }
+    keywords["caller"] = v
+  }
+  let parts = if call.name.contains(".") {
+    call.name.split(".").map(s => s.to_owned()).to_array()
+  } else {
+    [call.name]
+  }
   let callee = context.resolve({ parts, }, state) catch {
     RenderError(_) => raise RenderError("Unknown function: " + call.name)
     e => raise e
@@ -1054,138 +1044,4 @@ fn eval_engine_function(
     raise RenderError("Unknown function: " + call.name)
   }
   invoke_value(callee, arguments, keywords, state)
-}
-
-///|
-fn invoke_macro(
-  definition : MacroDefinition,
-  arguments : Array[Value],
-  keywords : Map[String, Value],
-  state : EngineState,
-) -> Value raise JinjaError {
-  state.enter()
-  let previous = state.macros
-  if definition.library is Some(index) {
-    state.macros = state.libraries[index].copy()
-    if previous.get("caller") is Some(caller) {
-      state.macros["caller"] = caller
-    }
-  } else {
-    state.macros = previous.copy()
-  }
-  let scopes = definition.captured.copy()
-  let context : Context = { scopes, }
-  let parameters : Map[String, Value] = Map([])
-  context.push_values(parameters)
-  for index, parameter in definition.params {
-    let value = if index < arguments.length() {
-      if keywords.contains(parameter.name) {
-        state.leave()
-        raise RenderError("Duplicate macro argument: " + parameter.name)
-      }
-      arguments[index]
-    } else {
-      match keywords.get(parameter.name) {
-        Some(value) => value
-        None =>
-          match parameter.default {
-            Some(default) => eval_engine_expr(default, context, state)
-            None => {
-              state.leave()
-              raise RenderError(
-                "Missing argument '" +
-                parameter.name +
-                "' for macro " +
-                definition.name,
-              )
-            }
-          }
-      }
-    }
-    context.set(parameter.name, value)
-  }
-  if arguments.length() > definition.params.length() {
-    state.leave()
-    raise RenderError("Too many arguments for macro " + definition.name)
-  }
-  for name, _ in keywords {
-    if !definition.params.any(parameter => parameter.name == name) {
-      state.leave()
-      raise RenderError("Unknown macro argument: " + name)
-    }
-  }
-  let before_size = state.output_size
-  let output = RenderOutput::Buffered(StringBuilder())
-  ignore(render_engine_nodes(definition.body, context, state, output))
-  state.output_size = before_size
-  state.macros = previous
-  state.leave()
-  if state.options.autoescape {
-    SafeStr(output.to_string())
-  } else {
-    StrValue(output.to_string())
-  }
-}
-
-///|
-fn register_imported_macros(
-  filename : String,
-  import_name : String?,
-  selected : Array[String]?,
-  state : EngineState,
-) -> Unit raise JinjaError {
-  state.enter()
-  let template = state.environment.resolve_template(filename)
-  let index = state.libraries.length()
-  let library : Map[String, MacroDefinition] = Map([])
-  state.libraries.push(library)
-  let library_context = Context::new(Map([]))
-  let previous = state.macros
-  state.macros = library
-  for node in template.body {
-    state.consume(1)
-    match node {
-      MacroDef(name, params, body) =>
-        library[name] = {
-          name,
-          params,
-          body,
-          captured: library_context.scopes.copy(),
-          library: Some(index),
-        }
-      SetStmt(name, expr) =>
-        library_context.set(
-          name,
-          eval_engine_expr(expr, library_context, state),
-        )
-      _ => ()
-    }
-  }
-  state.macros = previous
-  for name, definition in library {
-    if name.has_prefix("_") {
-      continue
-    }
-    if selected is Some(names) && !names.contains(name) {
-      continue
-    }
-    let exported = match import_name {
-      Some(prefix) => prefix + "." + name
-      None => name
-    }
-    state.macros[exported] = definition
-  }
-  match selected {
-    Some(names) =>
-      for name in names {
-        if name.has_prefix("_") || !library.contains(name) {
-          state.leave()
-          raise RenderError(
-            "Template '" + filename + "' does not export macro '" + name + "'",
-          )
-        }
-      }
-    None => ()
-  }
-  state.leave()
 }

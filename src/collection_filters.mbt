@@ -2,7 +2,7 @@
 fn Environment::install_collection_filters(self : Environment) -> Unit {
   self.builtin("random", [], (state, v, _) => {
     guard v
-      is (ListValue(_) | StrValue(_) | SafeStr(_) | ObjectValue(Pair(_, _, _))) else {
+      is (ListValue(_) | StrValue(_) | SafeStr(_) | ObjectValue(Tuple(_, _))) else {
       raise RenderError("random expects a sequence argument")
     }
     let items = iterable_items(v, state)
@@ -109,8 +109,9 @@ fn builtin_groupby(
   let groups : Map[SortKey, (Value, Array[Value])] = Map([])
   let keys : Array[SortKey] = []
   let fallback = if args[1] is Null { Value::Undefined } else { args[1] }
+  let path = attribute_path(args[0])
   for item in items {
-    let label = attribute_key(item, args[0], fallback~)
+    let label = attribute_key(item, path, fallback~)
     let key = sort_key(label, is_truthy(args[2]), "groupby")
     if groups.get(key) is Some((_, members)) {
       members.push(item)
@@ -126,7 +127,7 @@ fn builtin_groupby(
   ListValue(
     keys.map(key => {
       let (label, members) = groups[key]
-      ObjectValue(Pair(label, ListValue(members), true))
+      ObjectValue(Tuple([label, ListValue(members)], true))
     }),
   )
 }

@@ -60,28 +60,36 @@ fn Environment::install_filters(self : Environment) -> Unit {
   self.install_numeric_filters()
   self.install_text_filters()
   self.install_web_filters()
-  self.simple_filter("upper", builtin_upper)
-  self.simple_filter("lower", builtin_lower)
-  self.simple_filter("capitalize", builtin_capitalize)
-  self.simple_filter("title", builtin_title)
-  self.simple_filter("wordcount", builtin_wordcount)
+  for name in ["upper", "lower", "capitalize", "title", "wordcount", "string"] {
+    self.builtin(name, [], (state, v, _) => {
+      let text = render_text(v, false, state.options.max_output_size)
+      match name {
+        "capitalize" => text_like(v, builtin_capitalize(text))
+        "title" => StrValue(builtin_title(text))
+        "wordcount" => IntValue(builtin_wordcount(text))
+        "string" => text_like(v, text)
+        _ => text_like(v, change_case(text, name == "upper"))
+      }
+    })
+  }
   self.simple_filter("first", builtin_first)
   self.simple_filter("last", builtin_last)
   self.simple_filter("reverse", builtin_reverse)
   self.simple_filter("abs", builtin_abs)
   self.simple_filter("length", builtin_length)
   self.simple_filter("count", builtin_length)
-  self.builtin("trim", [("chars", Null)], (_, v, args) => builtin_trim(v, args))
+  self.builtin("trim", [("chars", Null)], (state, v, args) => {
+    let text = render_text(v, false, state.options.max_output_size)
+    let result = match args[0] {
+      Null => text.trim_by(c => c.is_whitespace()).to_owned()
+      StrValue(chars) | SafeStr(chars) => text.trim(chars~).to_owned()
+      _ => raise RenderError("trim expects a string for chars")
+    }
+    text_like(v, result)
+  })
   self.builtin("split", [("separator", StrValue(","))], builtin_split)
   self.builtin("safe", [], (state, v, _) => {
     SafeStr(render_text(v, false, state.options.max_output_size))
-  })
-  self.builtin("string", [], (state, v, _) => {
-    if v is SafeStr(_) {
-      v
-    } else {
-      StrValue(render_text(v, false, state.options.max_output_size))
-    }
   })
   for name in ["e", "escape", "forceescape"] {
     self.builtin(name, [], (state, v, _) => {
@@ -114,7 +122,11 @@ fn Environment::install_filters(self : Environment) -> Unit {
   self.builtin(
     "replace",
     [("old", Undefined), ("new", Undefined), ("count", Null)],
-    builtin_replace,
+    (state, v, args) => {
+      let markup = state.options.autoescape &&
+        (v is SafeStr(_) || args[0] is SafeStr(_) || args[1] is SafeStr(_))
+      builtin_replace(state, v, args, markup)
+    },
   )
   self.builtin("tojson", [("indent", Null)], (state, v, args) => {
     let indent = match args[0] {
@@ -134,8 +146,9 @@ fn Environment::install_filters(self : Environment) -> Unit {
   ) => {
     let items = iterable_items(v, state)
     state.consume(items.length())
+    let path = attribute_path(args[1])
     let values = items.map(item => {
-      let key = attribute_key(item, args[1])
+      let key = attribute_key(item, path)
       reject_undefined(key, state, "join")
       key
     })
@@ -153,9 +166,10 @@ fn Environment::install_filters(self : Environment) -> Unit {
   ) => {
     let items = iterable_items(v, state)
     state.consume(items.length())
+    let path = attribute_path(args[0])
     let mut total = args[1]
     for item in items {
-      total = apply_binop(state, total, Add, attribute_key(item, args[0]))
+      total = apply_binop(state, total, Add, attribute_key(item, path))
     }
     total
   })
@@ -207,7 +221,8 @@ fn map_filter(
     }
   }
   let fallback = kwargs.get("default").unwrap_or(Undefined)
-  ListValue(items.map(item => attribute_key(item, attr, fallback~)))
+  let path = attribute_path(attr)
+  ListValue(items.map(item => attribute_key(item, path, fallback~)))
 }
 
 ///|
@@ -243,9 +258,10 @@ fn select_filter(
   }
   let items = iterable_items(v, state)
   state.consume(items.length())
+  let path = attribute_path(attr)
   ListValue(
     items.filter(item => {
-      let subject = attribute_key(item, attr)
+      let subject = attribute_key(item, path)
       let selected = match predicate {
         Some(test_name) => run_test(state, test_name, subject, extra, kwargs)
         None => {
@@ -307,44 +323,65 @@ fn ordered_filter(
     [BoolValue(sensitive), attr] => (false, sensitive, attr)
     _ => raise RenderError("Expected boolean reverse and case_sensitive flags")
   }
+  if name == "sort" && attr.as_string() is Some(fields) && fields.contains(",") {
+    // Stable passes from the last column to the first preserve ties.
+    let mut ordered = items
+    for field in fields.split(",").to_array().rev() {
+      state.consume(1)
+      state.consume(items.length())
+      ordered = sort_rows(
+        ordered,
+        attribute_path(StrValue(field.to_owned())),
+        sensitive,
+        reverse,
+      )
+    }
+    return ListValue(ordered)
+  }
+  let path = attribute_path(attr)
+  if name == "sort" {
+    return ListValue(sort_rows(items, path, sensitive, reverse))
+  }
   let key = fn(item : Value) -> SortKey raise JinjaError {
-    sort_key(attribute_key(item, attr), sensitive, name)
+    sort_key(attribute_key(item, path), sensitive, name)
   }
   if name == "unique" {
-    let seen : Map[SortKey, Bool] = Map([])
-    return ListValue(
-      items.filter(item => {
-        let k = key(item)
-        if seen.contains(k) {
-          false
-        } else {
-          seen[k] = true
-          true
-        }
-      }),
-    )
+    let seen : @hashset.HashSet[SortKey] = HashSet([], capacity=items.length())
+    return ListValue(items.filter(item => seen.insert_and_check(key(item))))
   }
   if items.is_empty() {
-    return if name == "sort" { ListValue([]) } else { Undefined }
+    return Undefined
   }
   let mut best = items[0]
   let mut best_key = key(best)
-  let pairs : Array[(SortKey, Value)] = []
-  for item in items {
+  for item in items[1:] {
     let k = key(item)
     if (k is Text(_)) != (best_key is Text(_)) {
       raise RenderError("Cannot compare strings and numbers")
     }
-    if name == "sort" {
-      pairs.push((k, item))
-    } else if (name == "min" && k.compare(best_key) < 0) ||
-      (name == "max" && k.compare(best_key) > 0) {
+    let cmp = k.compare(best_key)
+    if (name == "min" && cmp < 0) || (name == "max" && cmp > 0) {
       best = item
       best_key = k
     }
   }
-  if name != "sort" {
-    return best
+  best
+}
+
+///|
+fn sort_rows(
+  items : Array[Value],
+  path : Array[Value],
+  sensitive : Bool,
+  reverse : Bool,
+) -> Array[Value] raise JinjaError {
+  let pairs : Array[(SortKey, Value)] = []
+  for item in items {
+    let k = sort_key(attribute_key(item, path), sensitive, "sort")
+    if pairs.get(0) is Some((first, _)) && (k is Text(_)) != (first is Text(_)) {
+      raise RenderError("Cannot compare strings and numbers")
+    }
+    pairs.push((k, item))
   }
   pairs
   .mut_view()
@@ -355,5 +392,5 @@ fn ordered_filter(
       a.0.compare(b.0)
     }
   })
-  ListValue(pairs.map(pair => pair.1))
+  pairs.map(pair => pair.1)
 }

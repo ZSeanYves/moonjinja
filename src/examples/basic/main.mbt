@@ -1,11 +1,10 @@
 ///|
-fn render_example() -> String raise Error {
-  let environment = @moonjinja.Environment::new()
-  environment.set_options(
-    @moonjinja.RenderOptions::default().with_autoescape(true),
+fn render_example() -> String raise @moonjinja.JinjaError {
+  @moonjinja.render(
+    "Hello {{ name | upper }}!",
+    { "name": "MoonBit" },
+    options=@moonjinja.RenderOptions::default().with_autoescape(true),
   )
-  environment.add_template("hello.html", "Hello {{ name | upper }}!")
-  environment.render("hello.html", { "name": "MoonBit" })
 }
 
 ///|

@@ -1,16 +1,11 @@
 ///|
 fn lookup(base : Value, key : Value) -> Value raise JinjaError {
   match (base, key) {
-    (Undefined, _) => raise RenderError("Undefined value used in lookup")
+    (Undefined | ObjectValue(SilentUndefined), _) =>
+      raise RenderError("Undefined value used in lookup")
     (MapValue(m), StrValue(k) | SafeStr(k)) => m.get(k).unwrap_or(Undefined)
-    (ObjectValue(Pair(a, b, _)), IntValue(i)) =>
-      match i {
-        0 | -2 => a
-        1 | -1 => b
-        _ => Undefined
-      }
     (ObjectValue(obj), StrValue(name) | SafeStr(name)) => obj.attribute(name)
-    (ListValue(items), IntValue(i)) =>
+    (ListValue(items) | ObjectValue(Tuple(items, _)), IntValue(i)) =>
       items.get(if i < 0 { items.length() + i } else { i }).unwrap_or(Undefined)
     (StrValue(s) | SafeStr(s), IntValue(i)) => {
       guard s.offset_of_nth_char(i) is Some(offset) &&
@@ -28,38 +23,42 @@ fn lookup(base : Value, key : Value) -> Value raise JinjaError {
 }
 
 ///|
-fn attribute_key(
-  value : Value,
-  attribute : Value,
-  fallback~ : Value = Undefined,
-) -> Value raise JinjaError {
+// Resolve dotted paths once per filter call rather than once per row.
+fn attribute_path(attribute : Value) -> Array[Value] raise JinjaError {
   match attribute {
-    Null => value
-    IntValue(_) =>
-      match lookup(value, attribute) {
-        Undefined => fallback
-        v => v
-      }
-    StrValue(path) | SafeStr(path) => {
-      let mut item = value
-      for part in path.split(".") {
-        let key : Value = if !part.is_empty() &&
-          part.iter().all(c => c.is_ascii_digit()) {
-          IntValue(@string.parse_int(part)) catch {
+    Null => []
+    IntValue(_) => [attribute]
+    StrValue(path) | SafeStr(path) =>
+      path
+      .split(".")
+      .map(part => {
+        if !part.is_empty() && part.iter().all(c => c.is_ascii_digit()) {
+          Value::IntValue(@string.parse_int(part)) catch {
             _ => StrValue(part.to_owned())
           }
         } else {
           StrValue(part.to_owned())
         }
-        item = match lookup(item, key) {
-          Undefined => fallback
-          v => v
-        }
-      }
-      item
-    }
+      })
+      .to_array()
     _ => raise RenderError("Expected string or integer attribute")
   }
+}
+
+///|
+fn attribute_key(
+  value : Value,
+  path : Array[Value],
+  fallback~ : Value = Undefined,
+) -> Value raise JinjaError {
+  let mut item = value
+  for key in path {
+    item = match lookup(item, key) {
+      Undefined => fallback
+      v => v
+    }
+  }
+  item
 }
 
 ///|
@@ -68,7 +67,7 @@ fn iterable_items(
   state : EngineState,
 ) -> Array[Value] raise JinjaError {
   match value {
-    ObjectValue(Pair(a, b, _)) => [a, b]
+    ObjectValue(Tuple(items, _)) => items
     ListValue(items) => items
     MapValue(entries) => {
       state.consume(entries.length())
@@ -87,6 +86,7 @@ fn iterable_items(
       })
       .to_array()
     }
+    ObjectValue(SilentUndefined) => []
     Undefined if !state.options.strict_undefined => []
     _ => raise RenderError("Expected an iterable")
   }
@@ -125,7 +125,7 @@ fn slice_value(
     raise RenderError("Slice step cannot be zero")
   }
   guard value
-    is (ListValue(_) | StrValue(_) | SafeStr(_) | ObjectValue(Pair(_, _, _))) else {
+    is (ListValue(_) | StrValue(_) | SafeStr(_) | ObjectValue(Tuple(_, _))) else {
     raise RenderError("Expected a sequence")
   }
   let items = iterable_items(value, state)
@@ -150,7 +150,9 @@ fn slice_value(
     state.consume(1)
     result.push(items[i.to_int()])
   }
-  if value.as_string() is None {
+  if value is ObjectValue(Tuple(_, _)) {
+    ObjectValue(Tuple(result, false))
+  } else if value.as_string() is None {
     ListValue(result)
   } else {
     let text = result.map(value_to_string).join("")
@@ -175,12 +177,11 @@ fn check_assignment(
       state.enter()
       match obj {
         Method(base, _) | Joiner(base, _) => check_assignment(base, ns, state)
-        Cycler(items, _) => check_assignment(ListValue(items), ns, state)
-        Pair(a, b, _) => {
-          check_assignment(a, ns, state)
-          check_assignment(b, ns, state)
-        }
-        FunctionRef(_) => ()
+        Cycler(items, _) | Tuple(items, _) =>
+          check_assignment(ListValue(items), ns, state)
+        Module(exports) => check_assignment(MapValue(exports), ns, state)
+        Loop(info, _) => check_assignment(ListValue(info.items), ns, state)
+        SilentUndefined | FunctionRef(_) | Macro(_) => ()
       }
       state.leave()
     }

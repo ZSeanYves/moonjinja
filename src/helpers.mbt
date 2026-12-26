@@ -1,11 +1,15 @@
 ///|
 /// Opaque outside the engine. A template can only access the members below.
 enum TemplateObject {
+  SilentUndefined // An inline conditional without an else clause.
   FunctionRef(String)
   Method(Value, String)
   Cycler(Array[Value], Ref[Int32])
   Joiner(Value, Ref[Bool])
-  Pair(Value, Value, Bool) // groupby pairs also have named fields.
+  Tuple(Array[Value], Bool) // groupby also exposes named fields.
+  Module(Map[String, Value])
+  Macro(MacroHandle)
+  Loop(LoopInfo, Int32)
 }
 
 ///|
@@ -18,8 +22,18 @@ fn TemplateObject::attribute(self : TemplateObject, name : String) -> Value {
       ObjectValue(Method(ObjectValue(self), name))
     (Joiner(sep, _), "sep") => sep
     (Joiner(_, used), "used") => BoolValue(used.val)
-    (Pair(k, _, true), "grouper") => k
-    (Pair(_, v, true), "list") => v
+    (Tuple([k, _], true), "grouper") => k
+    (Tuple([_, v], true), "list") => v
+    (Module(exports), key) => exports.get(key).unwrap_or(Undefined)
+    (Loop(info, index), key) => info.field(index, key)
+    (Macro(h), "name") => StrValue(h.name)
+    (Macro(h), "arguments") =>
+      ObjectValue(
+        Tuple(h.signature.params.map(p => Value::StrValue(p.name)), false),
+      )
+    (Macro(h), "catch_kwargs") => BoolValue(h.signature.usage.kwargs)
+    (Macro(h), "catch_varargs") => BoolValue(h.signature.usage.varargs)
+    (Macro(h), "caller") => BoolValue(h.signature.usage.caller)
     _ => Undefined
   }
 }
@@ -32,12 +46,32 @@ fn get_attribute(
   items~ : Bool = false,
 ) -> Value raise JinjaError {
   match base {
+    ListValue(_) | ObjectValue(Tuple(_, _)) if name is ("count" | "index") =>
+      ObjectValue(Method(base, name))
+    StrValue(_) | SafeStr(_) if name
+      is ("strip"
+      | "lstrip"
+      | "rstrip"
+      | "lower"
+      | "upper"
+      | "startswith"
+      | "endswith"
+      | "split"
+      | "replace"
+      | "join"
+      | "isspace"
+      | "isdigit"
+      | "isalpha"
+      | "islower"
+      | "isupper"
+      | "find"
+      | "count") => ObjectValue(Method(base, name))
     ObjectValue(obj) => obj.attribute(name)
-    MapValue(m) if items && !(name is ("items" | "values" | "keys")) =>
+    MapValue(m) if items && !(name is ("items" | "values" | "keys" | "get")) =>
       m.get(name).unwrap_or(Undefined)
     MapValue(m) if state.namespaces.any(ns => physical_equal(m, ns)) =>
       m.get(name).unwrap_or(Undefined)
-    MapValue(_) if name is ("items" | "values" | "keys") =>
+    MapValue(_) if name is ("items" | "values" | "keys" | "get") =>
       ObjectValue(Method(base, name))
     Undefined => raise RenderError("Undefined value used in lookup")
     _ if items => lookup(base, StrValue(name))
@@ -52,10 +86,48 @@ fn invoke_value(
   kwargs : Map[String, Value],
   state : EngineState,
 ) -> Value raise JinjaError {
-  if callee is ObjectValue(FunctionRef(name)) {
-    if state.macros.get(name) is Some(definition) {
-      return invoke_macro(definition, args, kwargs, state)
+  match callee {
+    ObjectValue(Macro(handle)) =>
+      return invoke_macro(handle, args, kwargs, state)
+    ObjectValue(Loop(info, i)) =>
+      return info.invoke(i, "recurse", args, kwargs, state)
+    ObjectValue(Method(ObjectValue(Loop(info, i)), op)) =>
+      return info.invoke(i, op, args, kwargs, state)
+    ObjectValue(Method(StrValue(text) | SafeStr(text) as base, name)) =>
+      return string_method(state, base, text, name, args, kwargs)
+    ObjectValue(Method(ListValue(items) | ObjectValue(Tuple(items, _)), name)) => {
+      guard args is [needle] && kwargs.is_empty() else {
+        raise RenderError(name + " expects one positional argument")
+      }
+      let mut total = 0
+      for i, item in items {
+        state.consume(1)
+        if values_equal(state, item, needle) {
+          if name == "index" {
+            return IntValue(i)
+          }
+          total += 1
+        }
+      }
+      if name == "index" {
+        raise RenderError("Value not found in sequence")
+      }
+      return IntValue(total)
     }
+    ObjectValue(Method(MapValue(m), "get")) => {
+      guard kwargs.is_empty() && args.length() >= 1 && args.length() <= 2 else {
+        raise RenderError("get expects one or two positional arguments")
+      }
+      let fallback = args.get(1).unwrap_or(Null)
+      return if args[0].as_string() is Some(k) {
+        m.get(k).unwrap_or(fallback)
+      } else {
+        fallback
+      }
+    }
+    _ => ()
+  }
+  if callee is ObjectValue(FunctionRef(name)) {
     ensure_extension_allowed(state, name, Function)
     guard state.environment.functions.get(name) is Some(f) else {
       raise RenderError("Unknown function: " + name)

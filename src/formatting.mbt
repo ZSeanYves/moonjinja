@@ -131,7 +131,7 @@ fn TextBuffer::serialize(
     raise RenderError("Value nesting limit exceeded")
   }
   match v {
-    Undefined =>
+    Undefined | ObjectValue(SilentUndefined) =>
       if json {
         raise RenderError("Undefined JSON value")
       } else if depth > 0 {
@@ -165,25 +165,35 @@ fn TextBuffer::serialize(
       } else {
         self.add(s)
       }
-    ObjectValue(Pair(a, b, _)) if !json => {
+    ObjectValue(Tuple(items, _)) if !json => {
       self.put('(')
-      self.serialize(a, false, None, depth + 1, pretty~)
-      self.add(", ")
-      self.serialize(b, false, None, depth + 1, pretty~)
+      for i, item in items {
+        if i > 0 {
+          self.add(", ")
+        }
+        self.serialize(item, false, None, depth + 1, pretty~)
+      }
+      if items.length() == 1 {
+        self.put(',')
+      }
       self.put(')')
     }
-    ObjectValue(Pair(a, b, _)) =>
-      self.serialize(ListValue([a, b]), true, indent, depth)
+    ObjectValue(Tuple(items, _)) =>
+      self.serialize(ListValue(items), true, indent, depth)
     ObjectValue(_) if json =>
       raise RenderError("Template object cannot be serialized to JSON")
     ObjectValue(obj) =>
       self.add(
         match obj {
+          SilentUndefined => ""
           FunctionRef(name) => "<function " + name + ">"
           Method(_, name) => "<method " + name + ">"
           Cycler(_, _) => "<cycler>"
           Joiner(_, _) => "<joiner>"
-          Pair(_, _, _) => "<pair>"
+          Tuple(_, _) => "<tuple>"
+          Module(_) => "<module>"
+          Macro(h) => "<Macro '" + h.name + "'>"
+          Loop(info, index) => "<LoopContext \{index+1}/\{info.items.length()}>"
         },
       )
     ListValue(items) => {
@@ -280,94 +290,6 @@ fn join_values(
   }
   let text = buf.out.to_string()
   if markup {
-    SafeStr(text)
-  } else {
-    StrValue(text)
-  }
-}
-
-///|
-fn builtin_format(
-  state : EngineState,
-  value : Value,
-  args : Array[Value],
-  kwargs : Map[String, Value],
-) -> Value raise JinjaError {
-  guard value.as_string() is Some(pattern) else {
-    raise RenderError("format expects a string")
-  }
-  if !args.is_empty() && !kwargs.is_empty() {
-    raise RenderError("Cannot mix positional and keyword formatting")
-  }
-  let chars = pattern.to_array()
-  let buf = TextBuffer::new(state.options.max_output_size)
-  let mut i = 0
-  let mut next = 0
-  while i < chars.length() {
-    let current = chars[i]
-    i += 1
-    if current != '%' {
-      buf.put(current)
-      continue
-    }
-    if chars.get(i) == Some('%') {
-      buf.put('%')
-      i += 1
-      continue
-    }
-    let arg = if chars.get(i) == Some('(') {
-      i += 1
-      let start = i
-      while i < chars.length() && chars[i] != ')' {
-        i += 1
-      }
-      let key = String::from_array(chars[start:i].to_owned())
-      guard kwargs.get(key) is Some(v) else {
-        raise RenderError("Missing format key: " + key)
-      }
-      i += 1
-      v
-    } else {
-      guard args.get(next) is Some(v) else {
-        raise RenderError("Missing format argument")
-      }
-      next += 1
-      v
-    }
-    let zero = chars.get(i) == Some('0')
-    let mut width = 0
-    while i < chars.length() && chars[i].is_ascii_digit() {
-      let digit = chars[i].to_int() - 48
-      if digit > buf.remaining || width > (buf.remaining - digit) / 10 {
-        raise RenderError("Template output size limit exceeded")
-      }
-      width = width * 10 + digit
-      i += 1
-    }
-    let text = match (chars.get(i), arg) {
-      (Some('s'), _) => render_text(arg, value is SafeStr(_), buf.remaining)
-      (Some('d' | 'i'), IntValue(n)) => n.to_string()
-      _ => raise RenderError("Unsupported format conversion")
-    }
-    let padding = (width - text.char_length()).max(0)
-    if zero && chars[i] != 's' {
-      let negative = text.has_prefix("-")
-      if negative {
-        buf.put('-')
-      }
-      buf.add("0".repeat(padding))
-      buf.add(if negative { text[1:].to_owned() } else { text })
-    } else {
-      buf.add(" ".repeat(padding))
-      buf.add(text)
-    }
-    i += 1
-  }
-  if next != args.length() {
-    raise RenderError("Too many format arguments")
-  }
-  let text = buf.out.to_string()
-  if value is SafeStr(_) {
     SafeStr(text)
   } else {
     StrValue(text)

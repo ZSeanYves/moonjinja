@@ -6,6 +6,11 @@ pub(all) suberror JinjaError {
 }
 
 ///|
+pub impl Show for JinjaError with fn to_string(self) {
+  self.message()
+}
+
+///|
 /// UTF-8 byte and human-readable source range.
 #derive(Eq, Debug)
 pub(all) struct SourceSpan {

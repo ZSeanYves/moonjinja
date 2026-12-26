@@ -40,40 +40,6 @@ fn is_ws(char : Char) -> Bool {
 }
 
 ///|
-fn trim_ws(source : String) -> String {
-  let chars = source.to_array()
-  let mut left = 0
-  let mut right = chars.length()
-  while left < right && is_ws(chars[left]) {
-    left += 1
-  }
-  while left < right && is_ws(chars[right - 1]) {
-    right -= 1
-  }
-  String::from_array(chars[left:right].to_owned())
-}
-
-///|
-fn trim_ws_start(source : String) -> String {
-  let chars = source.to_array()
-  let mut left = 0
-  while left < chars.length() && is_ws(chars[left]) {
-    left += 1
-  }
-  String::from_array(chars[left:].to_owned())
-}
-
-///|
-fn trim_ws_end(source : String) -> String {
-  let chars = source.to_array()
-  let mut right = chars.length()
-  while right > 0 && is_ws(chars[right - 1]) {
-    right -= 1
-  }
-  String::from_array(chars[:right].to_owned())
-}
-
-///|
 fn value_to_string(value : Value) -> String {
   render_text(value, false, @int.MAX_VALUE) catch {
     _ => "<unprintable>"
@@ -83,6 +49,8 @@ fn value_to_string(value : Value) -> String {
 ///|
 fn is_truthy(value : Value) -> Bool {
   match value {
+    ObjectValue(Tuple(items, _)) => !items.is_empty()
+    ObjectValue(SilentUndefined) => false
     ObjectValue(_) => true
     Null | Undefined => false
     BoolValue(flag) => flag
@@ -118,6 +86,14 @@ fn apply_binop(
   operator : BinOp,
   rhs : Value,
 ) -> Value raise JinjaError {
+  if operator == Mod && lhs.as_string() is Some(pattern) {
+    return match rhs {
+      ObjectValue(Tuple(args, _)) => builtin_format(state, lhs, args, Map([]))
+      MapValue(kw) if pattern.contains("%(") =>
+        builtin_format(state, lhs, [], kw)
+      _ => builtin_format(state, lhs, [rhs], Map([]))
+    }
+  }
   if operator == In || operator == NotIn {
     let included = contains_value(state, rhs, lhs)
     return BoolValue(if operator == NotIn { !included } else { included })
@@ -126,6 +102,45 @@ fn apply_binop(
     return BoolValue(values_equal(state, lhs, rhs) == (operator == Eq))
   }
   match (lhs, rhs) {
+    (BoolValue(flag), right) =>
+      apply_binop(state, IntValue(if flag { 1 } else { 0 }), operator, right)
+    (left, BoolValue(flag)) =>
+      apply_binop(state, left, operator, IntValue(if flag { 1 } else { 0 }))
+    (ListValue(a), ListValue(b))
+    | (ObjectValue(Tuple(a, _)), ObjectValue(Tuple(b, _))) if operator == Add => {
+      state.consume(a.length())
+      state.consume(b.length())
+      if lhs is ListValue(_) {
+        ListValue(a + b)
+      } else {
+        ObjectValue(Tuple(a + b, false))
+      }
+    }
+    (IntValue(n), StrValue(text) | SafeStr(text) as source)
+    | (StrValue(text) | SafeStr(text) as source, IntValue(n)) if operator == Mul => {
+      if n <= 0 || text.is_empty() {
+        return text_like(source, "")
+      }
+      if utf8_length(text) > state.options.max_output_size / n {
+        raise RenderError("Template output size limit exceeded")
+      }
+      text_like(source, text.repeat(n))
+    }
+    (IntValue(n), ListValue(items) | ObjectValue(Tuple(items, _)) as source)
+    | (ListValue(items) | ObjectValue(Tuple(items, _)) as source, IntValue(n)) if operator ==
+      Mul => {
+      let size = items.length().to_int64() * n.max(0).to_int64()
+      if size > state.fuel.to_int64() {
+        raise RenderError("Template fuel exhausted")
+      }
+      state.consume(size.to_int())
+      let repeated = Array::makei(size.to_int(), i => items[i % items.length()])
+      if source is ListValue(_) {
+        ListValue(repeated)
+      } else {
+        ObjectValue(Tuple(repeated, false))
+      }
+    }
     (IntValue(left), IntValue(right)) =>
       match operator {
         Add => number_value(left.to_double() + right.to_double())
@@ -191,9 +206,7 @@ fn contains_value(
     (StrValue(text) | SafeStr(text), StrValue(part) | SafeStr(part)) =>
       text.contains(part)
     (MapValue(entries), StrValue(key) | SafeStr(key)) => entries.contains(key)
-    (ObjectValue(Pair(a, b, _)), value) =>
-      values_equal(state, a, value) || values_equal(state, b, value)
-    (ListValue(items), value) =>
+    (ObjectValue(Tuple(items, _)) | ListValue(items), value) =>
       items.any(item => values_equal(state, item, value))
     _ => raise RenderError("Right operand of 'in' is not iterable")
   }
@@ -215,8 +228,8 @@ fn values_equal(
     (BoolValue(a), BoolValue(b)) => a == b
     (BoolValue(a), b) | (b, BoolValue(a)) =>
       values_equal(state, IntValue(if a { 1 } else { 0 }), b)
-    (ObjectValue(Pair(a, b, _)), ObjectValue(Pair(c, d, _))) =>
-      values_equal(state, ListValue([a, b]), ListValue([c, d]))
+    (ObjectValue(Tuple(a, _)), ObjectValue(Tuple(b, _))) =>
+      values_equal(state, ListValue(a), ListValue(b))
     (ObjectValue(a), ObjectValue(b)) => physical_equal(a, b)
     (ListValue(a), ListValue(b)) => {
       if a.length() != b.length() {
