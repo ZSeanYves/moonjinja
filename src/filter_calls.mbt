@@ -168,10 +168,23 @@ fn Environment::install_filters(self : Environment) -> Unit {
     state.consume(items.length())
     let path = attribute_path(args[0])
     let mut total = args[1]
+    let mut correction = 0.0
     for item in items {
-      total = apply_binop(state, total, Add, attribute_key(item, path))
+      let next = attribute_key(item, path)
+      let sum = apply_binop(state, total, Add, next)
+      // Neumaier summation, as used by Python 3.12+ for float sums.
+      if sum is DoubleValue(t) &&
+        numeric_input(total) is Some(x) &&
+        numeric_input(next) is Some(y) {
+        correction += if x.abs() >= y.abs() { x - t + y } else { y - t + x }
+      }
+      total = sum
     }
-    total
+    if total is DoubleValue(n) && correction != 0.0 && correction.is_finite() {
+      DoubleValue(n + correction)
+    } else {
+      total
+    }
   })
   for name in ["min", "max", "unique", "sort"] {
     let params : Array[(String, Value)] = []
@@ -278,6 +291,7 @@ fn select_filter(
 #derive(Eq, Hash)
 priv enum SortKey {
   Numeric(Double)
+  Precise(Fixed)
   Text(String)
   Empty
 }
@@ -287,6 +301,19 @@ fn SortKey::compare(self : SortKey, other : SortKey) -> Int32 {
   match (self, other) {
     (Text(a), Text(b)) => compare_text(a, b)
     (Numeric(a), Numeric(b)) => a.compare(b)
+    (Precise(a), Precise(b)) => a.compare(b)
+    (Precise(a), Numeric(b)) =>
+      if b.is_finite() {
+        a.compare(exact_float(b))
+      } else {
+        0.0.compare(b)
+      }
+    (Numeric(a), Precise(b)) =>
+      if a.is_finite() {
+        exact_float(a).compare(b)
+      } else {
+        a.compare(0.0)
+      }
     _ => 0
   }
 }
@@ -302,6 +329,14 @@ fn sort_key(
       Text(if sensitive { s } else { change_case(s, false) })
     IntValue(n) => Numeric(n.to_double())
     DoubleValue(n) => Numeric(n)
+    ObjectValue(Wide(_) | Decimal(_)) if value.as_fixed() is Some(q) => {
+      if numeric_input(value) is Some(n) &&
+        n.is_finite() &&
+        q.compare(exact_float(n)) == 0 {
+        return Numeric(n)
+      }
+      Precise(q.normalized(0))
+    }
     BoolValue(b) => Numeric(if b { 1.0 } else { 0.0 })
     Null if name == "unique" => Empty
     _ => raise RenderError("Invalid key for " + name)

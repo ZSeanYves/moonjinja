@@ -102,6 +102,7 @@ priv struct EngineState {
   mut blocks : BlockContext
   macros : Array[MacroDefinition]
   loops : Array[LoopFrame]
+  local_lists : Array[Array[Value]]
   namespaces : Array[Map[String, Value]]
   template_stack : Array[String]
 }
@@ -179,6 +180,7 @@ fn write_checked(
 fn CompiledTemplate::render_into(
   self : CompiledTemplate,
   value : Json,
+  values : Map[String, Value],
   output : RenderOutput,
 ) -> Unit raise JinjaError {
   let environment = self.environment
@@ -193,6 +195,7 @@ fn CompiledTemplate::render_into(
     output_size: 0,
     macros: [],
     loops: [],
+    local_lists: [],
     namespaces: [],
     template_stack: match self.name {
       Some(key) => [key]
@@ -200,6 +203,9 @@ fn CompiledTemplate::render_into(
     },
     source_name: name,
     blocks: { root: Context::new(root), chains: Map([]), stack: [], },
+  }
+  for key, v in values {
+    root[key] = deep_clone_value(state, v)
   }
   ignore(render_document(self.template, Context::new(root), state, output)) catch {
     RenderError(message) =>
@@ -433,8 +439,16 @@ fn render_engine_nodes(
           return flow
         }
       }
-      SetStmt(name, value) =>
-        context.set(name, eval_engine_expr(value, context, state))
+      Do(expr) => ignore(eval_engine_expr(expr, context, state))
+      SetStmt(name, value) => {
+        let v = eval_engine_expr(value, context, state)
+        if value is ListLiteral(_) &&
+          v is ListValue(items) &&
+          !state.options.sandboxed {
+          state.local_lists.push(items)
+        }
+        context.set(name, v)
+      }
       Unpack(names, expr) => {
         let fields = loop_bindings(
           names,
@@ -639,9 +653,17 @@ fn eval_expression(
       reject_undefined(value, state, "unary expression")
       match (operator, value) {
         (UnOp::Not, value) => BoolValue(!is_truthy(value))
-        (UnOp::Neg, IntValue(number)) => number_value(-number.to_double())
+        (UnOp::Neg, IntValue(number)) => integer64(-number.to_int64())
         (UnOp::Neg, DoubleValue(number)) => DoubleValue(-number)
-        (UnOp::Pos, IntValue(_) | DoubleValue(_) as number) => number
+        (UnOp::Neg, ObjectValue(Wide(n))) => integer(-n)
+        (UnOp::Neg, ObjectValue(Decimal(q))) =>
+          decimal_value(-q.units, q.places)
+        (
+          UnOp::Pos,
+          IntValue(_)
+          | DoubleValue(_)
+          | ObjectValue(Wide(_) | Decimal(_)) as number,
+        ) => number
         _ => raise RenderError("Invalid unary operation")
       }
     }
@@ -886,8 +908,19 @@ fn eval_arguments(
 }
 
 ///|
-fn extension_context(state : EngineState) -> ExtensionContext {
+fn extension_context(
+  state : EngineState,
+  capture : Array[String],
+) -> ExtensionContext raise JinjaError {
+  let variables : Map[String, Value] = Map([])
+  for name in capture {
+    let v = state.blocks.root.resolve({ parts: [name], }, state)
+    if !(v is Undefined) {
+      variables[name] = deep_clone_value(state, v)
+    }
+  }
   {
+    variables,
     template_name: state.source_name,
     autoescape: state.options.autoescape,
     sandboxed: state.options.sandboxed,
@@ -948,8 +981,15 @@ fn deep_clone_value(
           state.consume(items.length())
           Tuple(items.map(v => deep_clone_value(state, v)), group)
         }
+        Record(r) =>
+          Record({
+            ..r,
+            fields: deep_clone_map(state, r.fields),
+            methods: r.methods.copy(),
+            items: r.items.map(v => deep_clone_value(state, v)),
+          })
         Module(exports) => Module(deep_clone_map(state, exports))
-        SilentUndefined | Macro(_) => obj
+        Wide(_) | Decimal(_) | SilentUndefined | Macro(_) => obj
         Loop(info, index) => {
           state.consume(info.items.length())
           Loop(

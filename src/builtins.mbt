@@ -59,6 +59,7 @@ fn builtin_length(
   match value {
     StrValue(text) | SafeStr(text) => IntValue(text.char_length())
     Undefined | ObjectValue(SilentUndefined) => IntValue(0)
+    ObjectValue(Record({ items: Some(v), .. })) => builtin_length(v, _args)
     ObjectValue(Tuple(items, _)) => IntValue(items.length())
     ListValue(items) => IntValue(items.length())
     MapValue(entries) => IntValue(entries.length())
@@ -226,12 +227,13 @@ fn builtin_abs(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
     IntValue(number) =>
       if number < 0 {
-        number_value(-number.to_double())
+        integer64(-number.to_int64())
       } else {
         value
       }
-    DoubleValue(number) =>
-      DoubleValue(if number < 0.0 { -number } else { number })
+    DoubleValue(number) => DoubleValue(number.abs())
+    ObjectValue(Wide(n)) => integer(n.abs())
+    ObjectValue(Decimal(q)) => decimal_value(q.units.abs(), q.places)
     _ => raise RenderError("abs expects a number")
   }
 }
@@ -336,6 +338,9 @@ fn Environment::install_tests(self : Environment) -> Unit {
       }
       match name {
         "odd" | "even" => {
+          if value is ObjectValue(Wide(n)) {
+            return (n % 2N == 0N) == (name == "even")
+          }
           guard value is IntValue(n) else {
             raise RenderError(name + " expects an integer")
           }
@@ -358,18 +363,26 @@ fn Environment::install_tests(self : Environment) -> Unit {
         "boolean" => value is BoolValue(_)
         "true" => value is BoolValue(true)
         "false" => value is BoolValue(false)
-        "integer" => value is IntValue(_)
+        "integer" => value is (IntValue(_) | ObjectValue(Wide(_)))
         "float" => value is DoubleValue(_)
         "string" => value.as_string() is Some(_)
-        "mapping" => value is MapValue(_)
-        "number" => value is (IntValue(_) | DoubleValue(_) | BoolValue(_))
+        "mapping" =>
+          value
+          is (MapValue(_)
+          | ObjectValue(Record({ items: Some(MapValue(_)), .. })))
+        "number" =>
+          value
+          is (IntValue(_)
+          | DoubleValue(_)
+          | BoolValue(_)
+          | ObjectValue(Wide(_) | Decimal(_)))
         "sequence" | "iterable" =>
           value
           is (MapValue(_)
           | ListValue(_)
           | SafeStr(_)
           | StrValue(_)
-          | ObjectValue(Tuple(_, _)))
+          | ObjectValue(Record({ items: Some(_), .. }) | Tuple(_, _)))
         "escaped" => value is SafeStr(_)
         "lower" | "upper" => {
           let text = render_text(value, false, state.options.max_output_size)
@@ -430,6 +443,9 @@ fn Environment::install_tests(self : Environment) -> Unit {
           match (value, other) {
             (IntValue(n), IntValue(d)) if d != 0 =>
               n.to_int64() % d.to_int64() == 0
+            (a, b) if a.as_bigint() is Some(n) &&
+              b.as_bigint() is Some(d) &&
+              d != 0N => n % d == 0N
             _ => raise RenderError("divisibleby expects an integer divisor")
           }
       }

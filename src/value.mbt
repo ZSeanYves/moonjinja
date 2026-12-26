@@ -14,14 +14,26 @@ pub(all) enum Value {
 }
 
 ///|
-// Keep the public Int32 representation only when narrowing is lossless.
-fn number_value(number : Double) -> Value {
-  if number >= @int.MIN_VALUE.to_double() &&
-    number <= @int.MAX_VALUE.to_double() &&
-    number == number.trunc() {
-    IntValue(number.to_int())
+fn json_number(n : Double, repr : String?) -> Value raise JinjaError {
+  if repr is Some(text) {
+    if text.contains(".") || text.contains("e") || text.contains("E") {
+      return DoubleValue(
+        if n == 0.0 && text.has_prefix("-") {
+          -0.0
+        } else {
+          n
+        },
+      )
+    }
+    return Value::integer(text)
+  }
+  if n == 0.0 && n.reinterpret_as_uint64() >> 63 != 0UL {
+    return DoubleValue(n)
+  }
+  if n.abs() <= 9007199254740991.0 && n.trunc() == n {
+    integer64(n.to_int64())
   } else {
-    DoubleValue(number)
+    DoubleValue(n)
   }
 }
 
@@ -49,8 +61,10 @@ fn value_to_string(value : Value) -> String {
 ///|
 fn is_truthy(value : Value) -> Bool {
   match value {
+    ObjectValue(Record({ items: Some(v), .. })) => is_truthy(v)
     ObjectValue(Tuple(items, _)) => !items.is_empty()
     ObjectValue(SilentUndefined) => false
+    ObjectValue(Decimal(q)) => q.units != 0N
     ObjectValue(_) => true
     Null | Undefined => false
     BoolValue(flag) => flag
@@ -141,11 +155,14 @@ fn apply_binop(
         ObjectValue(Tuple(repeated, false))
       }
     }
+    (ObjectValue(Wide(_) | Decimal(_)), _)
+    | (_, ObjectValue(Wide(_) | Decimal(_))) =>
+      exact_operation(lhs, operator, rhs)
     (IntValue(left), IntValue(right)) =>
       match operator {
-        Add => number_value(left.to_double() + right.to_double())
-        Sub => number_value(left.to_double() - right.to_double())
-        Mul => number_value(left.to_double() * right.to_double())
+        Add => integer64(left.to_int64() + right.to_int64())
+        Sub => integer64(left.to_int64() - right.to_int64())
+        Mul => integer64(left.to_int64() * right.to_int64())
         Div =>
           if right == 0 {
             raise RenderError("Division by zero")
@@ -156,7 +173,7 @@ fn apply_binop(
           if right == 0 {
             raise RenderError("Division by zero")
           } else {
-            number_value((left.to_double() / right.to_double()).floor())
+            integer64((left.to_double() / right.to_double()).floor().to_int64())
           }
         Mod =>
           if right == 0 {
@@ -171,7 +188,8 @@ fn apply_binop(
               },
             )
           }
-        Pow => number_value(@math.pow(left.to_double(), right.to_double()))
+        Pow if right >= 0 => exact_operation(lhs, Pow, rhs)
+        Pow => DoubleValue(@math.pow(left.to_double(), right.to_double()))
         Lt => BoolValue(left < right)
         Le => BoolValue(left <= right)
         Gt => BoolValue(left > right)
@@ -205,6 +223,8 @@ fn contains_value(
   match (container, needle) {
     (StrValue(text) | SafeStr(text), StrValue(part) | SafeStr(part)) =>
       text.contains(part)
+    (ObjectValue(Record({ items: Some(data), .. })), _) =>
+      contains_value(state, data, needle)
     (MapValue(entries), StrValue(key) | SafeStr(key)) => entries.contains(key)
     (ObjectValue(Tuple(items, _)) | ListValue(items), value) =>
       items.any(item => values_equal(state, item, value))
@@ -230,6 +250,9 @@ fn values_equal(
       values_equal(state, IntValue(if a { 1 } else { 0 }), b)
     (ObjectValue(Tuple(a, _)), ObjectValue(Tuple(b, _))) =>
       values_equal(state, ListValue(a), ListValue(b))
+    (ObjectValue(Wide(_) | Decimal(_)), _)
+    | (_, ObjectValue(Wide(_) | Decimal(_))) =>
+      compare_exact(left, right) == Some(0)
     (ObjectValue(a), ObjectValue(b)) => physical_equal(a, b)
     (ListValue(a), ListValue(b)) => {
       if a.length() != b.length() {
@@ -280,18 +303,35 @@ fn apply_double_binop(
       } else {
         DoubleValue(left / right)
       }
-    FloorDiv =>
+    FloorDiv | Mod => {
       if right == 0.0 {
         raise RenderError("Division by zero")
-      } else {
-        DoubleValue((left / right).floor())
       }
-    Mod =>
-      if right == 0.0 {
-        raise RenderError("Modulo by zero")
-      } else {
-        DoubleValue(left - (left / right).floor() * right)
+      // Recover the quotient from the floating remainder, before rounding.
+      // In particular, 1.0 / 0.1 rounds to 10 even though 1.0 // 0.1 is 9.
+      let mut remainder = left % right
+      let mut quotient = (left - remainder) / right
+      if remainder == 0.0 {
+        remainder = if right < 0.0 { -0.0 } else { 0.0 }
+      } else if (remainder < 0.0) != (right < 0.0) {
+        remainder += right
+        quotient -= 1.0
       }
+      if operator == Mod {
+        return DoubleValue(remainder)
+      }
+      if quotient == 0.0 {
+        return DoubleValue(
+          if (left / right).reinterpret_as_uint64() >> 63 != 0UL {
+            -0.0
+          } else {
+            0.0
+          },
+        )
+      }
+      let low = quotient.floor()
+      DoubleValue(if quotient - low > 0.5 { low + 1.0 } else { low })
+    }
     Pow => DoubleValue(@math.pow(left, right))
     Lt => BoolValue(left < right)
     Le => BoolValue(left <= right)

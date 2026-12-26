@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.4.0 - 2026-12-26
+
+### Upgrading from 0.3.0
+
+- Use `render_json(data, values=...)` or `render_json_to(data, write, values=...)`
+  for typed inputs. The values override matching JSON keys for one render.
+  Existing calls without `values` still work.
+- Integer literals, preserved JSON integers and integer arithmetic retain up to
+  4096 bits of magnitude. Extensions can use `Value::as_bigint()` for both small
+  and wide integers. A value already rounded to a double cannot recover lost digits.
+- Use `Value::decimal` with signed fixed-point strings for amounts. Addition,
+  subtraction, multiplication and terminating division preserve decimal scale.
+  `round` and `quantize` use ties to even. The coefficient is limited to 4096 bits
+  and the scale to 1024 places. Mixed float arithmetic and recurring quotients
+  raise errors. The `float` filter and percent float formatting convert to binary.
+- Bind host data with `Value::record`. Dot access prefers fields and methods.
+  Brackets prefer optional list or map items. Each method names a registered
+  function that receives the record first and reads fields with `Value::field`.
+  Python classes, arbitrary extension parsers and Decimal contexts require porting.
+- Register dotted filters and tests. Pass `capture=["lang"]` to a context-aware
+  extension to read a copy of the root variable via `ctx.lookup("lang")`.
+  Use `env.add_filter_tag("badge", "badge_html")` for single-expression tags.
+  The filter and bound function retain their sandbox permissions.
+- `{% do ... %}` discards an expression result. Outside the sandbox, lists
+  created with `{% set xs = [] %}` support `xs.append(value)` by snapshot.
+- Check output snapshots for signed zero, exponents, float floor division,
+  remainder, compensated sums and `%e` / `%g` formatting. The Jinja 3.1.6
+  differential suite now covers 486 cases.
+
 ## 0.3.0 - 2026-12-26
 
 ### Upgrading from 0.2.1

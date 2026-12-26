@@ -73,7 +73,10 @@ fn main {
     fail("Unexpected oracle version " + text)
   }
   println(text)
-  let corpus = @json.parse(@fs.read_text("tests/jinja.json"))
+  let corpus = @json.parse(
+    @fs.read_text("tests/jinja.json"),
+    preserve_number_repr=true,
+  )
   guard corpus
     is { "context": ctx, "templates": Object(files), "cases": Array(rows), .. } else {
     fail("Missing corpus")
