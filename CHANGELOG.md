@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add the remaining 19 Jinja filter names, the `callable` test and the
+  `cycler`, `joiner` and `lipsum` globals. Check all three Jinja 3.1.6
+  registries against successful template calls. Decode HTML entities with
+  `Arcelyth/html_escape@0.3.6`.
+- **Source compatibility**. Extensions that match every `Value` variant must
+  handle `ObjectValue(TemplateObject)`. It represents helper objects, callable
+  references and tuple pairs. Map items now display as tuples. A dot lookup
+  prefers map methods, so use brackets for keys named items, keys or values.
+
 - **Output changes** affect booleans, nulls, integral floats, lists, maps,
   HTML quotes, safe-string concatenation, case-insensitive ordering and unique.
   Review generated files and snapshot expectations before upgrading.

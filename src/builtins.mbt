@@ -98,6 +98,7 @@ fn builtin_length(
 ) -> Value raise JinjaError {
   match value {
     StrValue(text) | SafeStr(text) => IntValue(text.char_length())
+    ObjectValue(Pair(_, _, _)) => IntValue(2)
     ListValue(items) => IntValue(items.length())
     MapValue(entries) => IntValue(entries.length())
     _ => raise RenderError("length expects a string, list, or map")
@@ -187,7 +188,7 @@ fn builtin_map_entries(value : Value, mode : String) -> Value raise JinjaError {
     match mode {
       "keys" => result.push(StrValue(key))
       "values" => result.push(item)
-      _ => result.push(ListValue([StrValue(key), item]))
+      _ => result.push(ObjectValue(Pair(StrValue(key), item, false)))
     }
   }
   ListValue(result)
@@ -249,7 +250,7 @@ fn builtin_replace(
 fn builtin_first(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
     StrValue(_) | SafeStr(_) => lookup(value, IntValue(0))
-    ListValue([first, ..]) => first
+    ObjectValue(Pair(first, _, _)) | ListValue([first, ..]) => first
     ListValue([]) => Undefined
     _ => raise RenderError("first expects a list")
   }
@@ -259,6 +260,7 @@ fn builtin_first(value : Value, _args : Array[Value]) -> Value raise JinjaError 
 fn builtin_last(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
     StrValue(_) | SafeStr(_) => lookup(value, IntValue(-1))
+    ObjectValue(Pair(_, last, _)) => last
     ListValue(items) =>
       match items.last() {
         Some(last) => last
@@ -274,6 +276,7 @@ fn builtin_reverse(
   _args : Array[Value],
 ) -> Value raise JinjaError {
   match value {
+    ObjectValue(Pair(a, b, _)) => ListValue([b, a])
     ListValue(items) => ListValue(items.rev())
     StrValue(text) => StrValue(String::from_array(text.to_array().rev()))
     SafeStr(text) => SafeStr(String::from_array(text.to_array().rev()))
@@ -330,6 +333,7 @@ fn builtin_range(
 fn Environment::install_builtins(self : Environment) -> Unit {
   self.install_filters()
   self.install_tests()
+  self.install_helpers()
   self.functions["range"] = (state, args, kwargs) => {
     if !kwargs.is_empty() {
       raise RenderError("range does not accept keyword arguments")
@@ -370,7 +374,7 @@ fn Environment::install_tests(self : Environment) -> Unit {
     name in [
       "odd", "even", "defined", "undefined", "none", "boolean", "true", "false",
       "integer", "float", "string", "mapping", "number", "sequence", "iterable",
-      "escaped", "lower", "upper", "filter", "test",
+      "callable", "escaped", "lower", "upper", "filter", "test",
     ] {
     self.tests[name] = (state, value, args, kwargs) => {
       if !args.is_empty() || !kwargs.is_empty() {
@@ -383,6 +387,10 @@ fn Environment::install_tests(self : Environment) -> Unit {
           }
           (n % 2 == 0) == (name == "even")
         }
+        "callable" =>
+          value
+          is (Undefined
+          | ObjectValue(FunctionRef(_) | Joiner(_, _) | Method(_, _)))
         "defined" => !(value is Undefined)
         "undefined" => value is Undefined
         "none" => value is Null
@@ -395,7 +403,12 @@ fn Environment::install_tests(self : Environment) -> Unit {
         "mapping" => value is MapValue(_)
         "number" => value is (IntValue(_) | DoubleValue(_) | BoolValue(_))
         "sequence" | "iterable" =>
-          value is (MapValue(_) | ListValue(_) | SafeStr(_) | StrValue(_))
+          value
+          is (MapValue(_)
+          | ListValue(_)
+          | SafeStr(_)
+          | StrValue(_)
+          | ObjectValue(Pair(_, _, _)))
         "escaped" => value is SafeStr(_)
         "lower" | "upper" => {
           let text = render_text(value, false, state.options.max_output_size)

@@ -3,6 +3,13 @@ fn lookup(base : Value, key : Value) -> Value raise JinjaError {
   match (base, key) {
     (Undefined, _) => raise RenderError("Undefined value used in lookup")
     (MapValue(m), StrValue(k) | SafeStr(k)) => m.get(k).unwrap_or(Undefined)
+    (ObjectValue(Pair(a, b, _)), IntValue(i)) =>
+      match i {
+        0 | -2 => a
+        1 | -1 => b
+        _ => Undefined
+      }
+    (ObjectValue(obj), StrValue(name) | SafeStr(name)) => obj.attribute(name)
     (ListValue(items), IntValue(i)) =>
       items.get(if i < 0 { items.length() + i } else { i }).unwrap_or(Undefined)
     (StrValue(s) | SafeStr(s), IntValue(i)) => {
@@ -21,10 +28,18 @@ fn lookup(base : Value, key : Value) -> Value raise JinjaError {
 }
 
 ///|
-fn attribute_key(value : Value, attribute : Value) -> Value raise JinjaError {
+fn attribute_key(
+  value : Value,
+  attribute : Value,
+  fallback~ : Value = Undefined,
+) -> Value raise JinjaError {
   match attribute {
     Null => value
-    IntValue(_) => lookup(value, attribute)
+    IntValue(_) =>
+      match lookup(value, attribute) {
+        Undefined => fallback
+        v => v
+      }
     StrValue(path) | SafeStr(path) => {
       let mut item = value
       for part in path.split(".") {
@@ -36,7 +51,10 @@ fn attribute_key(value : Value, attribute : Value) -> Value raise JinjaError {
         } else {
           StrValue(part.to_owned())
         }
-        item = lookup(item, key)
+        item = match lookup(item, key) {
+          Undefined => fallback
+          v => v
+        }
       }
       item
     }
@@ -50,6 +68,7 @@ fn iterable_items(
   state : EngineState,
 ) -> Array[Value] raise JinjaError {
   match value {
+    ObjectValue(Pair(a, b, _)) => [a, b]
     ListValue(items) => items
     MapValue(entries) => {
       state.consume(entries.length())
@@ -105,7 +124,8 @@ fn slice_value(
   if step == 0 {
     raise RenderError("Slice step cannot be zero")
   }
-  guard value is (ListValue(_) | StrValue(_) | SafeStr(_)) else {
+  guard value
+    is (ListValue(_) | StrValue(_) | SafeStr(_) | ObjectValue(Pair(_, _, _))) else {
     raise RenderError("Expected a sequence")
   }
   let items = iterable_items(value, state)
@@ -130,7 +150,7 @@ fn slice_value(
     state.consume(1)
     result.push(items[i.to_int()])
   }
-  if value is ListValue(_) {
+  if value.as_string() is None {
     ListValue(result)
   } else {
     let text = result.map(value_to_string).join("")
@@ -151,6 +171,19 @@ fn check_assignment(
 ) -> Unit raise JinjaError {
   state.consume(1)
   match value {
+    ObjectValue(obj) => {
+      state.enter()
+      match obj {
+        Method(base, _) | Joiner(base, _) => check_assignment(base, ns, state)
+        Cycler(items, _) => check_assignment(ListValue(items), ns, state)
+        Pair(a, b, _) => {
+          check_assignment(a, ns, state)
+          check_assignment(b, ns, state)
+        }
+        FunctionRef(_) => ()
+      }
+      state.leave()
+    }
     MapValue(fields) => {
       if physical_equal(fields, ns) {
         raise RenderError("Circular namespace assignment")

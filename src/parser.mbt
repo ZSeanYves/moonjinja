@@ -111,10 +111,12 @@ priv enum Expr {
   Binary(Expr, BinOp, Expr)
   Conditional(Expr, Expr, Expr?)
   Index(Expr, Expr)
+  Attribute(Expr, String)
   Slice(Expr, Expr?, Expr?, Expr?)
   Output(Expr, SourceSpan)
   TestCall(Expr, String, Bool, Array[Expr], Map[String, Expr])
   FunctionCall(Call)
+  Invoke(Expr, Array[Expr], Map[String, Expr])
   FilterChain(Expr, Array[Call])
   IfBlock(Expr, Array[Expr], Array[Expr])
   ForBlock(Array[String], Expr, Expr?, Array[Expr], Array[Expr])
@@ -335,12 +337,13 @@ fn validate_parse_depth(
       }
       VarStart(_) => depth = 0
       Delimiter('(' | '[' | '{') => {
-        // A postfix index remains in the tree after its closing bracket.
-        if token is Delimiter('[') &&
-          index > 0 &&
-          tokens[index - 1]
-          is (Identifier(_) | StringLiteral(_) | Delimiter(')' | ']' | '}')) {
-          depth += 1
+        // A postfix index or call stays in the tree after its delimiter closes.
+        if index > 0 {
+          match (token, tokens[index - 1]) {
+            (Delimiter('['), Identifier(_) | StringLiteral(_) | Delimiter('}'))
+            | (Delimiter('[' | '('), Delimiter(')' | ']')) => depth += 1
+            _ => ()
+          }
         }
         expressions.push(depth)
         depth += 1
@@ -640,7 +643,11 @@ fn parse_unary_or_primary(
               raise ParseError("Expected attribute name")
             }
             i.val += 2
-            base = Index(base, Literal(StrValue(key)))
+            base = Attribute(base, key)
+          }
+          Delimiter('(') => {
+            let (args, kwargs) = parse_call_args(tokens, i, len)
+            base = Invoke(base, args, kwargs)
           }
           Delimiter('[') => {
             i.val += 1
@@ -734,12 +741,15 @@ fn parse_filters(
   len : Int32,
   base : Expr,
 ) -> Expr raise JinjaError {
-  let filters = parse_filter_calls(tokens, i, len, false)
-  if filters.is_empty() {
-    base
-  } else {
-    FilterChain(base, filters)
+  let mut value = base
+  while peek(tokens, i.val) is Operator("|") {
+    value = FilterChain(value, parse_filter_calls(tokens, i, len, false))
+    while is_delim(peek(tokens, i.val), '(') {
+      let (args, kwargs) = parse_call_args(tokens, i, len)
+      value = Invoke(value, args, kwargs)
+    }
   }
+  value
 }
 
 ///|

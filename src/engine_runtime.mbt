@@ -26,18 +26,31 @@ fn Context::set(self : Context, name : String, value : Value) -> Unit {
 }
 
 ///|
-fn Context::resolve(self : Context, path : VarPath) -> Value raise JinjaError {
-  let mut current : Value = Undefined
+fn Context::resolve(
+  self : Context,
+  path : VarPath,
+  state : EngineState,
+) -> Value raise JinjaError {
+  let name = path.parts.join(".")
+  if state.macros.contains(name) {
+    return ObjectValue(FunctionRef(name))
+  }
   for index = self.scopes.length() - 1; index >= 0; index = index - 1 {
     if self.scopes[index].get(path.parts[0]) is Some(value) {
-      current = value
-      break
+      let mut current = value
+      for part in path.parts[1:] {
+        current = get_attribute(state, current, part, items=true)
+      }
+      return current
     }
   }
-  for part in path.parts[1:] {
-    current = lookup(current, StrValue(part))
+  if state.environment.functions.contains(name) {
+    return ObjectValue(FunctionRef(name))
   }
-  current
+  if path.parts.length() > 1 {
+    raise RenderError("Undefined variable: " + path.parts[0])
+  }
+  Undefined
 }
 
 ///|
@@ -471,7 +484,7 @@ fn render_engine_nodes(
       SetStmt(name, value) =>
         context.set(name, eval_engine_expr(value, context, state))
       SetAttribute(name, field, expr) => {
-        guard context.resolve({ parts: [name], }) is MapValue(ns) &&
+        guard context.resolve({ parts: [name], }, state) is MapValue(ns) &&
           state.namespaces.any(m => physical_equal(m, ns)) else {
           raise RenderError("Attribute assignment requires a namespace")
         }
@@ -661,7 +674,7 @@ fn eval_expression(
       }
       MapValue(values)
     }
-    Var(path) => context.resolve(path)
+    Var(path) => context.resolve(path, state)
     Unary(operator, operand) => {
       let value = eval_engine_expr(operand, context, state)
       reject_undefined(value, state, "unary expression")
@@ -717,6 +730,13 @@ fn eval_expression(
         }
       }
     }
+    Attribute(base, key) =>
+      get_attribute(
+        state,
+        eval_engine_expr(base, context, state),
+        key,
+        items=true,
+      )
     Index(base, key) =>
       lookup(
         eval_engine_expr(base, context, state),
@@ -748,6 +768,13 @@ fn eval_expression(
       BoolValue(if negated { !passed } else { passed })
     }
     FunctionCall(call) => eval_engine_function(call, context, state)
+    Invoke(base, args, kwargs) =>
+      invoke_value(
+        eval_engine_expr(base, context, state),
+        eval_engine_arguments(args, context, state),
+        eval_engine_keywords(kwargs, context, state),
+        state,
+      )
     FilterChain(base, calls) =>
       apply_filters(
         eval_engine_expr(base, context, state),
@@ -945,6 +972,22 @@ fn deep_clone_value(
       state.leave()
       MapValue(cloned)
     }
+    ObjectValue(obj) => {
+      state.enter()
+      let cloned : TemplateObject = match obj {
+        Pair(a, b, group) =>
+          Pair(deep_clone_value(state, a), deep_clone_value(state, b), group)
+        FunctionRef(_) => obj
+        Method(base, key) => Method(deep_clone_value(state, base), key)
+        Cycler(items, pos) => {
+          state.consume(items.length())
+          Cycler(items.map(v => deep_clone_value(state, v)), Ref(pos.val))
+        }
+        Joiner(sep, used) => Joiner(deep_clone_value(state, sep), Ref(used.val))
+      }
+      state.leave()
+      ObjectValue(cloned)
+    }
     _ => value
   }
 }
@@ -1002,29 +1045,15 @@ fn eval_engine_function(
   }
   let arguments = eval_engine_arguments(call.args, context, state)
   let keywords = eval_engine_keywords(call.kwargs, context, state)
-  match state.macros.get(call.name) {
-    Some(definition) =>
-      return invoke_macro(definition, arguments, keywords, state)
-    None => ()
-  }
-  ensure_extension_allowed(state, call.name, Function)
-  if state.environment.functions.get(call.name) is Some(f) {
-    return f(state, arguments, keywords)
-  }
   let parts = call.name.split(".").map(s => s.to_owned()).to_array()
-  if parts.length() > 1 &&
-    parts.last() is Some("items" | "keys" | "values" as operation) {
-    ignore(parts.pop())
-    if !arguments.is_empty() || !keywords.is_empty() {
-      raise RenderError("Map methods take no arguments")
-    }
-    let receiver = context.resolve({ parts, })
-    if receiver is MapValue(entries) {
-      state.consume(entries.length())
-    }
-    return builtin_map_entries(receiver, operation)
+  let callee = context.resolve({ parts, }, state) catch {
+    RenderError(_) => raise RenderError("Unknown function: " + call.name)
+    e => raise e
   }
-  raise RenderError("Unknown function: " + call.name)
+  if callee is Undefined {
+    raise RenderError("Unknown function: " + call.name)
+  }
+  invoke_value(callee, arguments, keywords, state)
 }
 
 ///|

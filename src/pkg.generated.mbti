@@ -93,6 +93,8 @@ pub(all) struct SourceSpan {
   end_column : Int32
 }
 
+type TemplateObject
+
 pub(all) enum Value {
   Undefined
   Null
@@ -103,6 +105,7 @@ pub(all) enum Value {
   SafeStr(String)
   ListValue(Array[Value])
   MapValue(Map[String, Value])
+  ObjectValue(TemplateObject)
 }
 pub fn Value::as_int(Self) -> Int32?
 pub fn Value::as_string(Self) -> String?

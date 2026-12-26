@@ -1,6 +1,8 @@
 import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/int",
+  "moonbitlang/core/random",
+  "Arcelyth/html_escape",
   "moonbit-community/ucd",
   "moonbitlang/core/math",
   "moonbitlang/core/string",

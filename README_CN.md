@@ -117,8 +117,13 @@ environment.add_test("positive", (value, _) =>
 （别名 `e`）、`length`、`default`、`join`、`replace`、`first`、`last`、
 `reverse`、`abs`、`string`、`capitalize`、`title`、`wordcount`、`sum`、
 `min`、`max`、`unique`、`sort`、`keys`、`values`、`items`、`map`、`selectattr`、
-`rejectattr`、`select`、`reject`、`list`、`format` 和 `tojson`。内置函数包括
-`range`、`list`、`dict` 与 `namespace`。
+`rejectattr`、`select`、`reject`、`list`、`format` 和 `tojson`。
+
+当前源码对 Jinja 3.1.6 的 54 个过滤器名称、39 个测试名称和 6 个默认全局名称
+逐一提供了可运行的样例。可用 `groupby` 分组循环、`cycler` 交替取值、`joiner`
+在多次调用之间插入分隔符。Python 对象访问、格式化和 HTML 的差异见
+[兼容矩阵](docs/COMPATIBILITY.md)。对 `Value` 做穷举匹配的扩展需要处理新增的
+`ObjectValue` 分支，其内部实现对宿主不可见。
 
 ## 安全与资源限制
 
@@ -139,7 +144,8 @@ UTF-8 输出/源码字节上限、有界缓存和 `range` 最大分配。模板�
 ## 验证
 
 当前源码使用 MoonBit 1.0.0-rc3 验证。Unicode 大小写和分词使用
-`moonbit-community/ucd@0.5.2`。Python 与 Rust 仅用于重新核对上游参考结果。
+`moonbit-community/ucd@0.5.2`，`striptags` 使用 `Arcelyth/html_escape@0.3.6`
+解码 HTML 实体。Python 与 Rust 仅用于重新核对上游参考结果。
 
 ```bash
 moon fmt --check

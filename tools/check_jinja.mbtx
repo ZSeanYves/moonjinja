@@ -16,7 +16,6 @@ async fn check_names(
   declaration : String,
   group : String,
   rows : Array[Json],
-  unsupported : Array[String],
 ) -> Unit {
   let source = @fs.read_text(dir + "/" + file + ".py")
   guard source.split_once(declaration + " = {\n") is Some((_, rest)) &&
@@ -45,16 +44,15 @@ async fn check_names(
       supported.push(name)
     }
   }
-  let listed = supported + unsupported
-  listed.sort()
+  supported.sort()
   upstream.sort()
-  guard !supported.is_empty() && listed == upstream else {
+  guard !supported.is_empty() && supported == upstream else {
     fail(
-      "\{group} registry drift. Expected \{upstream.join(", ")}, got \{listed.join(", ")}",
+      "\{group} registry drift. Expected \{upstream.join(", ")}, got \{supported.join(", ")}",
     )
   }
   println(
-    "\{group} spellings checked \{supported.length()}/\{upstream.length()} supported, excluded \{unsupported.join(", ")}",
+    "\{group} spellings checked \{supported.length()}/\{upstream.length()} supported",
   )
 }
 
@@ -77,26 +75,12 @@ fn main {
   println(text)
   let corpus = @json.parse(@fs.read_text("tests/jinja.json"))
   guard corpus
-    is {
-      "context": ctx,
-      "templates": Object(files),
-      "cases": Array(rows),
-      "unsupported": unsupported,
-      ..
-    } else {
+    is { "context": ctx, "templates": Object(files), "cases": Array(rows), .. } else {
     fail("Missing corpus")
   }
-  let gaps : Map[String, Array[String]] = @json.from_json(unsupported)
-  check_names(dir, "filters", "FILTERS", "filter", rows, gaps["filter"])
-  check_names(dir, "tests", "TESTS", "test", rows, gaps["test"])
-  check_names(
-    dir,
-    "defaults",
-    "DEFAULT_NAMESPACE",
-    "function",
-    rows,
-    gaps["function"],
-  )
+  check_names(dir, "filters", "FILTERS", "filter", rows)
+  check_names(dir, "tests", "TESTS", "test", rows)
+  check_names(dir, "defaults", "DEFAULT_NAMESPACE", "function", rows)
   let root = @fs.tmpdir(prefix="moonjinja-")
   defer @fs.remove(root, recursive=true)
   for name, entry in files {

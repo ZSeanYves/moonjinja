@@ -50,7 +50,6 @@ struct Fixture {
 struct Corpus {
   context : Json
   templates : Map[String, String]
-  unsupported : Map[String, Array[String]]
   cases : Array[Fixture]
 }
 
@@ -98,7 +97,19 @@ test "Jinja exact output and typed rejection, buffered and streaming" {
                 error.message().contains("Unknown function")
               )
             Some("ValueError") =>
-              error.stage() == Render && error.message().contains("Slice step")
+              error.stage() == Render &&
+              (
+                error.message().contains("Slice step") ||
+                error.message().contains("Invalid character in attribute name") ||
+                error.message().contains("Invalid lipsum arguments") ||
+                error.message().contains("Invalid wordwrap width")
+              )
+            Some("RuntimeError") =>
+              error.stage() == Render &&
+              error.message().contains("cycler requires")
+            Some("AssertionError") =>
+              error.stage() == Render &&
+              error.message().contains("Invalid truncate arguments")
             Some("TemplateRuntimeError") =>
               error.stage() == Render &&
               error.message().contains("Unknown test")
@@ -199,41 +210,21 @@ test "built-in spellings and keyword typos are checked by actual calls" {
           "Unknown function",
         )
         // dict and namespace accept arbitrary field names.
-        continue
+        if name == "dict" || name == "namespace" {
+          continue
+        }
       }
       _ => fail("Unexpected spelling group " + sample.group)
     }
+    // Mutate one argument at a time. Replacing every "n=" also changes "min=".
     for word in re"[a-z_]+=".find(source) {
-      let before = word.content().to_owned()
-      let typo = "misspelled_" + before
-      let changed = source.replace_all(old=before, new=typo)
+      let changed = word.before().to_owned() +
+        "misspelled_" +
+        word.content().to_owned() +
+        word.after().to_owned()
       expect_rejection(env, changed, corpus.context, "argument")
       keywords += 1
     }
   }
   assert_true(names > 0 && keywords > 0)
-  for kind, missing in corpus.unsupported {
-    for name in missing {
-      match kind {
-        "function" =>
-          expect_rejection(
-            env,
-            "{{ " + name + "() }}",
-            corpus.context,
-            "Unknown function",
-          )
-        _ => {
-          env.add_template(
-            "availability",
-            "{{ '" + name + "' is " + kind + " }}",
-          )
-          assert_eq(
-            env.render("availability", 0),
-            "False",
-            msg="Add a probe for " + name,
-          )
-        }
-      }
-    }
-  }
 }

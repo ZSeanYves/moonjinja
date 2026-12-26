@@ -56,6 +56,10 @@ fn Environment::simple_filter(
 
 ///|
 fn Environment::install_filters(self : Environment) -> Unit {
+  self.install_collection_filters()
+  self.install_numeric_filters()
+  self.install_text_filters()
+  self.install_web_filters()
   self.simple_filter("upper", builtin_upper)
   self.simple_filter("lower", builtin_lower)
   self.simple_filter("capitalize", builtin_capitalize)
@@ -202,16 +206,8 @@ fn map_filter(
       raise RenderError("Unknown argument '" + key + "' for map")
     }
   }
-  ListValue(
-    items.map(item => {
-      let result = attribute_key(item, attr)
-      if result is Undefined {
-        kwargs.get("default").unwrap_or(Undefined)
-      } else {
-        result
-      }
-    }),
-  )
+  let fallback = kwargs.get("default").unwrap_or(Undefined)
+  ListValue(items.map(item => attribute_key(item, attr, fallback~)))
 }
 
 ///|
@@ -280,6 +276,23 @@ fn SortKey::compare(self : SortKey, other : SortKey) -> Int32 {
 }
 
 ///|
+fn sort_key(
+  value : Value,
+  sensitive : Bool,
+  name : String,
+) -> SortKey raise JinjaError {
+  match value {
+    StrValue(s) | SafeStr(s) =>
+      Text(if sensitive { s } else { change_case(s, false) })
+    IntValue(n) => Numeric(n.to_double())
+    DoubleValue(n) => Numeric(n)
+    BoolValue(b) => Numeric(if b { 1.0 } else { 0.0 })
+    Null if name == "unique" => Empty
+    _ => raise RenderError("Invalid key for " + name)
+  }
+}
+
+///|
 fn ordered_filter(
   state : EngineState,
   name : String,
@@ -295,15 +308,7 @@ fn ordered_filter(
     _ => raise RenderError("Expected boolean reverse and case_sensitive flags")
   }
   let key = fn(item : Value) -> SortKey raise JinjaError {
-    match attribute_key(item, attr) {
-      StrValue(s) | SafeStr(s) =>
-        Text(if sensitive { s } else { change_case(s, false) })
-      IntValue(n) => Numeric(n.to_double())
-      DoubleValue(n) => Numeric(n)
-      BoolValue(b) => Numeric(if b { 1.0 } else { 0.0 })
-      Null if name == "unique" => Empty
-      _ => raise RenderError("Invalid key for " + name)
-    }
+    sort_key(attribute_key(item, attr), sensitive, name)
   }
   if name == "unique" {
     let seen : Map[SortKey, Bool] = Map([])

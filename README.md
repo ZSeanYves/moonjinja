@@ -125,8 +125,14 @@ Built-in filters include `upper`, `lower`, `trim`, `split`, `safe`, `escape`
 (`e`), `length`, `default`, `join`, `replace`, `first`, `last`, `reverse`,
 `abs`, `string`, `capitalize`, `title`, `wordcount`, `sum`, `min`, `max`,
 `unique`, `sort`, `keys`, `values`, `items`, `map`, `selectattr`, `rejectattr`,
-`select`, `reject`, `list`, `format`, and `tojson`. Built-in functions include
-`range`, `list`, `dict`, and `namespace`.
+`select`, `reject`, `list`, `format`, and `tojson`.
+
+The source tree has an executable example for each of Jinja 3.1.6's 54 filter
+names, 39 test names and 6 default globals. Use `groupby` for grouped loops,
+`cycler` for alternating values and `joiner` for separators across calls.
+See the [compatibility notes](docs/COMPATIBILITY.md) for limits on Python
+object access, formatting and HTML handling. Extensions that exhaustively
+match `Value` must handle the new opaque `ObjectValue` variant.
 
 ## Safety And Limits
 
@@ -152,7 +158,8 @@ building the complete result string.
 ## Validation
 
 The source tree is tested with MoonBit 1.0.0-rc3. Unicode case mapping and
-word counting use `moonbit-community/ucd@0.5.2`. Python and Rust are only
+word counting use `moonbit-community/ucd@0.5.2`. The `striptags` filter decodes
+entities with `Arcelyth/html_escape@0.3.6`. Python and Rust are only
 needed to verify the upstream references.
 
 ```bash

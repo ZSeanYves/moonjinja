@@ -10,6 +10,7 @@ pub(all) enum Value {
   SafeStr(String)
   ListValue(Array[Value])
   MapValue(Map[String, Value])
+  ObjectValue(TemplateObject)
 }
 
 ///|
@@ -82,6 +83,7 @@ fn value_to_string(value : Value) -> String {
 ///|
 fn is_truthy(value : Value) -> Bool {
   match value {
+    ObjectValue(_) => true
     Null | Undefined => false
     BoolValue(flag) => flag
     StrValue(text) | SafeStr(text) => text != ""
@@ -189,6 +191,8 @@ fn contains_value(
     (StrValue(text) | SafeStr(text), StrValue(part) | SafeStr(part)) =>
       text.contains(part)
     (MapValue(entries), StrValue(key) | SafeStr(key)) => entries.contains(key)
+    (ObjectValue(Pair(a, b, _)), value) =>
+      values_equal(state, a, value) || values_equal(state, b, value)
     (ListValue(items), value) =>
       items.any(item => values_equal(state, item, value))
     _ => raise RenderError("Right operand of 'in' is not iterable")
@@ -211,6 +215,9 @@ fn values_equal(
     (BoolValue(a), BoolValue(b)) => a == b
     (BoolValue(a), b) | (b, BoolValue(a)) =>
       values_equal(state, IntValue(if a { 1 } else { 0 }), b)
+    (ObjectValue(Pair(a, b, _)), ObjectValue(Pair(c, d, _))) =>
+      values_equal(state, ListValue([a, b]), ListValue([c, d]))
+    (ObjectValue(a), ObjectValue(b)) => physical_equal(a, b)
     (ListValue(a), ListValue(b)) => {
       if a.length() != b.length() {
         return false

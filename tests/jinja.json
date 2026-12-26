@@ -43,35 +43,6 @@
     "local.j2": "{% macro msg() %}local{% endmacro %}{{ msg() }}",
     "glue.j2": "{% macro name() %}Ada{% endmacro %}{% macro hello() %}{{ name() }}!{% endmacro %}"
   },
-  "unsupported": {
-    "filter": [
-      "attr",
-      "batch",
-      "center",
-      "dictsort",
-      "filesizeformat",
-      "float",
-      "groupby",
-      "indent",
-      "int",
-      "pprint",
-      "random",
-      "round",
-      "slice",
-      "striptags",
-      "truncate",
-      "urlencode",
-      "urlize",
-      "wordwrap",
-      "xmlattr"
-    ],
-    "test": ["callable"],
-    "function": [
-      "cycler",
-      "joiner",
-      "lipsum"
-    ]
-  },
   "cases": [
     {
       "id": 1,
@@ -1848,6 +1819,610 @@
       "template": "{{ 'straße'|upper }}|{{ 'École'|lower }}|{{ '你好，世界！😸a_2'|wordcount }}|{{ ['z','abc']|min }}",
       "autoescape": false,
       "output": "STRASSE|école|3|abc"
+    },
+    {
+      "id": 233,
+      "group": "filter",
+      "template": "{{ cycler('a','b')|attr(name='current') }}",
+      "autoescape": false,
+      "spelling": "attr",
+      "output": "a"
+    },
+    {
+      "id": 234,
+      "group": "filter",
+      "template": "{{ xs|batch(linecount=2,fill_with='X')|list }}",
+      "autoescape": false,
+      "spelling": "batch",
+      "output": "[[3, 1], [2, 'X']]"
+    },
+    {
+      "id": 235,
+      "group": "filter",
+      "template": "{{ emoji|center(width=8) }}",
+      "autoescape": false,
+      "spelling": "center",
+      "output": "  a😸b   "
+    },
+    {
+      "id": 236,
+      "group": "filter",
+      "template": "{{ obj|dictsort(case_sensitive=true,by='value',reverse=true) }}",
+      "autoescape": false,
+      "spelling": "dictsort",
+      "output": "[('beta', 'B'), ('alpha', 'A')]"
+    },
+    {
+      "id": 237,
+      "group": "filter",
+      "template": "{{ 1536|filesizeformat(binary=true) }}",
+      "autoescape": false,
+      "spelling": "filesizeformat",
+      "output": "1.5 KiB"
+    },
+    {
+      "id": 238,
+      "group": "filter",
+      "template": "{{ '1.25'|float(default=-1.0) }}",
+      "autoescape": false,
+      "spelling": "float",
+      "output": "1.25"
+    },
+    {
+      "id": 239,
+      "group": "filter",
+      "template": "{{ items|groupby(attribute='name',default='other',case_sensitive=false) }}",
+      "autoescape": false,
+      "spelling": "groupby",
+      "output": "[('a', [{'name': 'a', 'n': 2}]), ('b', [{'name': 'b', 'n': 1}])]"
+    },
+    {
+      "id": 240,
+      "group": "filter",
+      "template": "{{ 'a\\n\\nb\\n'|indent(width=2,first=true,blank=true) }}",
+      "autoescape": false,
+      "spelling": "indent",
+      "output": "  a\n  \n  b\n  "
+    },
+    {
+      "id": 241,
+      "group": "filter",
+      "template": "{{ '0xff'|int(default=-1,base=16) }}",
+      "autoescape": false,
+      "spelling": "int",
+      "output": "255"
+    },
+    {
+      "id": 242,
+      "group": "filter",
+      "template": "{{ {'z':none,'a':['Bob',true,2]}|pprint }}",
+      "autoescape": false,
+      "spelling": "pprint",
+      "output": "{'a': ['Bob', True, 2], 'z': None}"
+    },
+    {
+      "id": 243,
+      "group": "filter",
+      "template": "{{ xs|random in xs }}",
+      "autoescape": false,
+      "spelling": "random",
+      "output": "True"
+    },
+    {
+      "id": 244,
+      "group": "filter",
+      "template": "{{ 42.55|round(precision=1,method='floor') }}",
+      "autoescape": false,
+      "spelling": "round",
+      "output": "42.5"
+    },
+    {
+      "id": 245,
+      "group": "filter",
+      "template": "{{ xs|slice(slices=2,fill_with='?')|list }}",
+      "autoescape": false,
+      "spelling": "slice",
+      "output": "[[3, 1], [2, '?']]"
+    },
+    {
+      "id": 246,
+      "group": "filter",
+      "template": "{{ '<i>A &amp; B</i> <!-- hidden --> C &raquo; &#x1f638;'|striptags }}",
+      "autoescape": false,
+      "spelling": "striptags",
+      "output": "A & B C » 😸"
+    },
+    {
+      "id": 247,
+      "group": "filter",
+      "template": "{{ 'hello my world'|truncate(length=9,killwords=false,end='…',leeway=0) }}",
+      "autoescape": false,
+      "spelling": "truncate",
+      "output": "hello…"
+    },
+    {
+      "id": 248,
+      "group": "filter",
+      "template": "{{ '苏州/a b?#&'|urlencode }}",
+      "autoescape": false,
+      "spelling": "urlencode",
+      "output": "%E8%8B%8F%E5%B7%9E/a%20b%3F%23%26"
+    },
+    {
+      "id": 249,
+      "group": "filter",
+      "template": "{{ 'www.example.com ftp://site.net/x'|urlize(trim_url_limit=5,nofollow=true,target='_blank',rel='tag',extra_schemes=['ftp://']) }}",
+      "autoescape": false,
+      "spelling": "urlize",
+      "output": "<a href=\"https://www.example.com\" rel=\"nofollow noopener tag\" target=\"_blank\">www.e...</a> <a href=\"ftp://site.net/x\" rel=\"nofollow noopener tag\" target=\"_blank\">ftp://site.net/x</a>"
+    },
+    {
+      "id": 250,
+      "group": "filter",
+      "template": "{{ 'aa bbb cc-dd-ee'|wordwrap(width=5,break_long_words=false,wrapstring='|',break_on_hyphens=true) }}",
+      "autoescape": false,
+      "spelling": "wordwrap",
+      "output": "aa|bbb|cc-|dd-ee"
+    },
+    {
+      "id": 251,
+      "group": "filter",
+      "template": "{{ {'title':label,'omit':none,'active':true}|xmlattr(autospace=false) }}",
+      "autoescape": false,
+      "spelling": "xmlattr",
+      "output": "title=\"a&#34;b&#39;c\" active=\"True\""
+    },
+    {
+      "id": 252,
+      "group": "test",
+      "template": "{{ range is callable }}",
+      "autoescape": false,
+      "spelling": "callable",
+      "output": "True"
+    },
+    {
+      "id": 253,
+      "group": "function",
+      "template": "{{ cycler('x','y').next() }}",
+      "autoescape": false,
+      "spelling": "cycler",
+      "output": "x"
+    },
+    {
+      "id": 254,
+      "group": "function",
+      "template": "{{ joiner(sep='!')() }}",
+      "autoescape": false,
+      "spelling": "joiner",
+      "output": ""
+    },
+    {
+      "id": 255,
+      "group": "function",
+      "template": "{{ lipsum(n=2,html=false,min=4,max=5)|wordcount }}",
+      "autoescape": false,
+      "spelling": "lipsum",
+      "output": "8"
+    },
+    {
+      "id": 256,
+      "group": "additional",
+      "template": "{{ person|attr('name')|default('missing') }}|{{ namespace(k='value')|attr('k') }}|{{ obj|attr('items') is callable }}",
+      "autoescape": false,
+      "output": "missing|value|True"
+    },
+    {
+      "id": 257,
+      "group": "additional",
+      "template": "{{ []|batch(2)|list }}|{{ xs|batch(2)|list }}|{{ emoji|batch(2,0)|list }}",
+      "autoescape": false,
+      "output": "[]|[[3, 1], [2]]|[['a', '😸'], ['b', 0]]"
+    },
+    {
+      "id": 258,
+      "group": "additional",
+      "template": "{{ xs|slice(3,0)|list }}|{{ xs|slice(5)|list }}|{{ []|slice(2,'?')|list }}",
+      "autoescape": false,
+      "output": "[[3, 0], [1, 0], [2, 0]]|[[3], [1], [2], [], []]|[['?'], ['?']]"
+    },
+    {
+      "id": 259,
+      "group": "additional",
+      "template": "{% for k,v in {'z':1,'Ab':3,'a':2}|dictsort %}{{ k }}:{{ v }};{% endfor %}",
+      "autoescape": false,
+      "output": "a:2;Ab:3;z:1;"
+    },
+    {
+      "id": 260,
+      "group": "additional",
+      "template": "{{ {'b':3,'d':1,'a':3}|dictsort(by='value')|tojson }}|{{ (obj|dictsort|first)[-1] }}",
+      "autoescape": false,
+      "output": "[[\"d\", 1], [\"b\", 3], [\"a\", 3]]|A"
+    },
+    {
+      "id": 261,
+      "group": "additional",
+      "template": "{% for g in [{'k':'B'},{'k':'a'},{'k':'A'},{}]|groupby('k','z') %}{{ g.grouper }}={{ g.list|length }};{% endfor %}",
+      "autoescape": false,
+      "output": "a=2;B=1;z=1;"
+    },
+    {
+      "id": 262,
+      "group": "additional",
+      "template": "{% for key,members in items|groupby('n') %}{{ key }}={{ members|map(attribute='name')|join }};{% endfor %}",
+      "autoescape": false,
+      "output": "1=b;2=a;"
+    },
+    {
+      "id": 263,
+      "group": "additional",
+      "template": "{{ names|groupby(0,case_sensitive=true) }}|{{ []|groupby('a') }}",
+      "autoescape": false,
+      "output": "[('A', ['Ada']), ('B', ['Bob']), ('a', ['ada'])]|[]"
+    },
+    {
+      "id": 264,
+      "group": "additional",
+      "template": "{{ '😸x'|center(5) }}|{{ 'abc'|center(2) }}|{{ 'xyz'|truncate(3) }}",
+      "autoescape": false,
+      "output": "  😸x |abc|xyz"
+    },
+    {
+      "id": 265,
+      "group": "additional",
+      "template": "{{ 'abcdefg'|truncate(3,true,'!',0) }}|{{ 'abc def gh'|truncate(6,false,'...',0) }}",
+      "autoescape": false,
+      "output": "ab!|abc..."
+    },
+    {
+      "id": 266,
+      "group": "additional",
+      "template": "{{ 'first\\r\\n\\nhey\\n'|indent('>>') }}|{{ ''|indent(2,true) }}",
+      "autoescape": false,
+      "output": "first\n\n>>hey\n|  "
+    },
+    {
+      "id": 267,
+      "group": "additional",
+      "template": "{{ 'xx\\t yy\\n\\nab-cd-ef\\n'|wordwrap(4) }}|{{ 'abcdefg'|wordwrap(3) }}",
+      "autoescape": false,
+      "output": "xx\nyy\n\nab-\ncd-\nef|abc\ndef\ng"
+    },
+    {
+      "id": 268,
+      "group": "additional",
+      "template": "{{ 'ab abcdefg'|wordwrap(4) }}|{{ 'one two-three four'|wordwrap(5,false,'|',false) }}",
+      "autoescape": false,
+      "output": "ab a\nbcde\nfg|one|two-three|four"
+    },
+    {
+      "id": 269,
+      "group": "additional",
+      "template": "{{ 'abc <i> def </i> <!-- no end'|striptags }}|{{ 'a<b'|striptags }}|{{ '&lt;b&gt; &#33; &copy;'|striptags }}",
+      "autoescape": false,
+      "output": "abc def <!-- no end|a<b|<b> ! ©"
+    },
+    {
+      "id": 270,
+      "group": "additional",
+      "template": "{{ ['3.9','-5.8','bad',' 10 ',true,none,4.75]|map('int',default=9)|list }}",
+      "autoescape": false,
+      "output": "[3, -5, 9, 10, 1, 9, 4]"
+    },
+    {
+      "id": 271,
+      "group": "additional",
+      "template": "{{ '11'|int(base=2) }}|{{ '-0b11'|int(base=0) }}|{{ '30'|int(base=8) }}|{{ 'Z'|int(base=36) }}|{{ '12'|int(base=1) }}",
+      "autoescape": false,
+      "output": "3|-3|24|35|12"
+    },
+    {
+      "id": 272,
+      "group": "additional",
+      "template": "{{ ['1.2e3','bad','-3',false,2,none]|map('float')|list }}",
+      "autoescape": false,
+      "output": "[1200.0, 0.0, -3.0, 0.0, 2.0, 0.0]"
+    },
+    {
+      "id": 273,
+      "group": "additional",
+      "template": "{{ [0,1,999,1000,2500000,'1024']|map('filesizeformat')|list }}|{{ 1048576|filesizeformat(true) }}",
+      "autoescape": false,
+      "output": "['0 Bytes', '1 Byte', '999 Bytes', '1.0 kB', '2.5 MB', '1.0 kB']|1.0 MiB"
+    },
+    {
+      "id": 274,
+      "group": "additional",
+      "template": "{{ [2.5,3.5,-2.5,-3.5,3,1.8]|map('round')|list }}|{{ 125|round(-1) }}|{{ (-3.7)|round(0,'ceil') }}",
+      "autoescape": false,
+      "output": "[2.0, 4.0, -2.0, -4.0, 3, 2.0]|120|-3.0"
+    },
+    {
+      "id": 275,
+      "group": "additional",
+      "template": "{{ 'a'|pprint }}|{{ [none,{'z':3,'a':1}]|pprint }}",
+      "autoescape": false,
+      "output": "'a'|[None, {'a': 1, 'z': 3}]"
+    },
+    {
+      "id": 276,
+      "group": "additional",
+      "template": "{{ ['only']|random }}|{{ []|random|default('empty') }}|{{ emoji|random in emoji }}",
+      "autoescape": false,
+      "output": "only|empty|True"
+    },
+    {
+      "id": 277,
+      "group": "additional",
+      "template": "{{ {'a b':'x/y','emoji':emoji}|urlencode }}|{{ [['a',1],['a',2]]|urlencode }}|{{ 123|urlencode }}",
+      "autoescape": false,
+      "output": "a+b=x%2Fy&emoji=a%F0%9F%98%B8b|a=1&a=2|123"
+    },
+    {
+      "id": 278,
+      "group": "additional",
+      "template": "{{ '(https://example.org/wiki/A_(B)). user@example.com mailto:me@host.org example.net, plain'|urlize }}",
+      "autoescape": false,
+      "output": "(<a href=\"https://example.org/wiki/A_(B)\" rel=\"noopener\">https://example.org/wiki/A_(B)</a>). <a href=\"mailto:user@example.com\">user@example.com</a> <a href=\"mailto:me@host.org\">me@host.org</a> <a href=\"https://example.net\" rel=\"noopener\">example.net</a>, plain"
+    },
+    {
+      "id": 279,
+      "group": "additional",
+      "template": "{{ 'ftp://not-linked.org https://127.0.0.1:80/path https://[::1]/x'|urlize }}",
+      "autoescape": false,
+      "output": "ftp://not-linked.org <a href=\"https://127.0.0.1:80/path\" rel=\"noopener\">https://127.0.0.1:80/path</a> <a href=\"https://[::1]/x\" rel=\"noopener\">https://[::1]/x</a>"
+    },
+    {
+      "id": 280,
+      "group": "additional",
+      "template": "{{ {'x':none,'y':missing}|xmlattr }}|{{ {'n':1,'test':'a & b'}|xmlattr }}",
+      "autoescape": false,
+      "output": "| n=\"1\" test=\"a &amp; b\""
+    },
+    {
+      "id": 281,
+      "group": "additional",
+      "template": "{% set c = cycler('A','B') %}{{ c.current }}{{ c.next() }}{{ c.pos }}{{ c.next() }}{{ c.current }}{{ c.next() }}{% set q = c.reset() %}{{ c.current }}",
+      "autoescape": false,
+      "output": "AA1BAAA"
+    },
+    {
+      "id": 282,
+      "group": "additional",
+      "template": "{% set c = cycler('A','B') %}{% set f = c.next %}{{ f() }}{{ f() }}{{ c.items|join }}{{ c.next is callable }}",
+      "autoescape": false,
+      "output": "ABABTrue"
+    },
+    {
+      "id": 283,
+      "group": "additional",
+      "template": "{% set s = joiner() %}{{ s.used }}{% for x in xs %}{{ s() }}{{ x }}{% endfor %}{{ s.used }}:{{ s.sep }}",
+      "autoescape": false,
+      "output": "False3, 1, 2True:, "
+    },
+    {
+      "id": 284,
+      "group": "additional",
+      "template": "{% set f = range %}{{ f(3)|list }}|{{ joiner() is callable }}|{{ cycler(1) is callable }}|{{ missing is callable }}|{{ 3 is callable }}",
+      "autoescape": false,
+      "output": "[0, 1, 2]|True|False|True|False"
+    },
+    {
+      "id": 285,
+      "group": "additional",
+      "template": "{% macro m(v) %}({{ v }}){% endmacro %}{% set f = m %}{{ m is callable }}{{ f(7) }}|{{ obj.keys is callable }}|{{ obj.values()|list }}",
+      "autoescape": false,
+      "output": "True(7)|True|['A', 'B']"
+    },
+    {
+      "id": 286,
+      "group": "additional",
+      "template": "{{ (cycler(1,2)|attr('next'))() }}|{{ dict(x=1).keys()|list }}",
+      "autoescape": false,
+      "output": "1|['x']"
+    },
+    {
+      "id": 287,
+      "group": "additional",
+      "template": "{{ lipsum(0) }}|{{ lipsum(2,false,1,2)|wordcount }}|{{ lipsum(1) is escaped }}|{{ lipsum(1,false) is escaped }}",
+      "autoescape": false,
+      "output": "|2|True|False"
+    },
+    {
+      "id": 288,
+      "group": "additional",
+      "template": "{{ [2.675,1.005,2.625,2.375,-2.675]|map('round',2)|list }}|{{ [15,25,-15,-25]|map('round',-1)|list }}",
+      "autoescape": false,
+      "output": "[2.67, 1.0, 2.62, 2.38, -2.67]|[20, 20, -20, -20]"
+    },
+    {
+      "id": 289,
+      "group": "additional",
+      "template": "{{ range(25)|list|pprint }}|{{ {'z':[1,2,3],'a':range(21)|list}|pprint }}",
+      "autoescape": false,
+      "output": "[0,\n 1,\n 2,\n 3,\n 4,\n 5,\n 6,\n 7,\n 8,\n 9,\n 10,\n 11,\n 12,\n 13,\n 14,\n 15,\n 16,\n 17,\n 18,\n 19,\n 20,\n 21,\n 22,\n 23,\n 24]|{'a': [0,\n       1,\n       2,\n       3,\n       4,\n       5,\n       6,\n       7,\n       8,\n       9,\n       10,\n       11,\n       12,\n       13,\n       14,\n       15,\n       16,\n       17,\n       18,\n       19,\n       20],\n 'z': [1, 2, 3]}"
+    },
+    {
+      "id": 290,
+      "group": "additional",
+      "template": "{{ obj.items()|list }}|{{ obj|items|list }}|{{ obj|attr('keys')()|list }}",
+      "autoescape": false,
+      "output": "[('alpha', 'A'), ('beta', 'B')]|[('alpha', 'A'), ('beta', 'B')]|['alpha', 'beta']"
+    },
+    {
+      "id": 291,
+      "group": "additional",
+      "template": "{% set g = items|groupby('name')|first %}{{ g|length }}{{ g|first }}{{ g|last }}{{ g|attr('grouper') }}{{ g is sequence }}{{ g[0] in g }}{{ g == g }}",
+      "autoescape": false,
+      "output": "2a[{'name': 'a', 'n': 2}]aTrueTrueTrue"
+    },
+    {
+      "id": 292,
+      "group": "additional",
+      "template": "{{ [1,2]|batch(2,0)|list }}|{{ []|slice(3)|list }}|{{ ['a b','a-b','a/b']|map('urlencode')|list }}",
+      "autoescape": false,
+      "output": "[[1, 2]]|[[], [], []]|['a%20b', 'a-b', 'a/b']"
+    },
+    {
+      "id": 293,
+      "group": "additional",
+      "template": "{{ 1100|filesizeformat }}|{{ 1250|filesizeformat }}|{{ 1150|filesizeformat }}",
+      "autoescape": false,
+      "output": "1.1 kB|1.2 kB|1.1 kB"
+    },
+    {
+      "id": 294,
+      "group": "additional",
+      "template": "{{ 'http://foo.org?q=hi&lang=zh'|urlize(trim_url_limit=-2) }}|{{ 'git:foo'|urlize(extra_schemes=['git:']) }}",
+      "autoescape": false,
+      "output": "<a href=\"http://foo.org?q=hi&amp;lang=zh\" rel=\"noopener\">http://foo.org?q=hi&amp;lang=...</a>|<a href=\"git:foo\" rel=\"noopener\">git:foo</a>"
+    },
+    {
+      "id": 295,
+      "group": "additional",
+      "template": "{{ namespace(v=3)|attr('missing') is undefined }}|{{ {'items':'v'}['items'] }}|{{ obj|attr('values')()|list }}",
+      "autoescape": false,
+      "output": "True|v|['A', 'B']"
+    },
+    {
+      "id": 296,
+      "group": "html",
+      "template": "{{ 'Go <https://example.com/?x=1&y=2> & hello'|urlize(target=label,rel='nofollow external') }}",
+      "autoescape": true,
+      "output": "Go &lt;<a href=\"https://example.com/?x=1&amp;y=2\" rel=\"external nofollow noopener\" target=\"a&#34;b&#39;c\">https://example.com/?x=1&amp;y=2</a>&gt; &amp; hello"
+    },
+    {
+      "id": 297,
+      "group": "html",
+      "template": "{{ {'title':label,'data-val':html,'nothing':none}|xmlattr }}|{{ {'a':'<b>','b':'a/b'}|urlencode }}",
+      "autoescape": true,
+      "output": " title=\"a&#34;b&#39;c\" data-val=\"&lt;i&gt;&amp;\"|a=%3Cb%3E&amp;b=a%2Fb"
+    },
+    {
+      "id": 298,
+      "group": "html",
+      "template": "{{ '<b>A &amp; B</b>'|striptags }}|{{ '<b>x</b>'|safe|center(10) }}|{{ '<i>\\nX'|safe|indent(2) }}",
+      "autoescape": true,
+      "output": "A &amp; B| <b>x</b> |<i>\n  X"
+    },
+    {
+      "id": 299,
+      "group": "html",
+      "template": "{% set p = lipsum(2,true,4,5) %}{{ '<p>' in p }}|{{ p|striptags|wordcount }}",
+      "autoescape": true,
+      "output": "True|8"
+    },
+    {
+      "id": 300,
+      "group": "html",
+      "template": "{% set sep = joiner('<br>') %}{{ sep() }}{{ sep() }}|{{ cycler(html,label).next() }}",
+      "autoescape": true,
+      "output": "&lt;br&gt;|&lt;i&gt;&amp;"
+    },
+    {
+      "id": 301,
+      "group": "rejection",
+      "template": "{{ xs|slice(0)|list }}",
+      "autoescape": false,
+      "error": "ZeroDivisionError"
+    },
+    {
+      "id": 302,
+      "group": "rejection",
+      "template": "{{ obj|dictsort(by='keys') }}",
+      "autoescape": false,
+      "error": "FilterArgumentError"
+    },
+    {
+      "id": 303,
+      "group": "rejection",
+      "template": "{{ 1.2|round(method='round') }}",
+      "autoescape": false,
+      "error": "FilterArgumentError"
+    },
+    {
+      "id": 304,
+      "group": "rejection",
+      "template": "{{ 'x'|urlize(extra_schemes=['bad']) }}",
+      "autoescape": false,
+      "error": "FilterArgumentError"
+    },
+    {
+      "id": 305,
+      "group": "rejection",
+      "template": "{{ {'bad name':'x'}|xmlattr }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 306,
+      "group": "rejection",
+      "template": "{{ {'bad/':'x'}|xmlattr }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 307,
+      "group": "rejection",
+      "template": "{{ {'bad>':'x'}|xmlattr }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 308,
+      "group": "rejection",
+      "template": "{{ {'bad=':'x'}|xmlattr }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 309,
+      "group": "rejection",
+      "template": "{{ cycler() }}",
+      "autoescape": false,
+      "error": "RuntimeError"
+    },
+    {
+      "id": 310,
+      "group": "rejection",
+      "template": "{{ joiner(bad='x') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 311,
+      "group": "rejection",
+      "template": "{{ lipsum(min=3,max=3) }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 312,
+      "group": "rejection",
+      "template": "{{ 'x'|wordwrap(0) }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 313,
+      "group": "rejection",
+      "template": "{{ 'x'|truncate(1) }}",
+      "autoescape": false,
+      "error": "AssertionError"
+    },
+    {
+      "id": 314,
+      "group": "rejection",
+      "template": "{{ 'hello'|truncate(4,leeway=-1) }}",
+      "autoescape": false,
+      "error": "AssertionError"
+    },
+    {
+      "id": 315,
+      "group": "rejection",
+      "template": "{{ cycler(1).next(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
     }
   ]
 }

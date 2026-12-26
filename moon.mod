@@ -16,4 +16,5 @@ source = "src"
 
 import {
   "moonbit-community/ucd@0.5.2",
+  "Arcelyth/html_escape@0.3.6",
 }

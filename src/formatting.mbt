@@ -125,6 +125,7 @@ fn TextBuffer::serialize(
   json : Bool,
   indent : Int32?,
   depth : Int32,
+  pretty~ : Bool = false,
 ) -> Unit raise JinjaError {
   if depth > 128 {
     raise RenderError("Value nesting limit exceeded")
@@ -164,6 +165,27 @@ fn TextBuffer::serialize(
       } else {
         self.add(s)
       }
+    ObjectValue(Pair(a, b, _)) if !json => {
+      self.put('(')
+      self.serialize(a, false, None, depth + 1, pretty~)
+      self.add(", ")
+      self.serialize(b, false, None, depth + 1, pretty~)
+      self.put(')')
+    }
+    ObjectValue(Pair(a, b, _)) =>
+      self.serialize(ListValue([a, b]), true, indent, depth)
+    ObjectValue(_) if json =>
+      raise RenderError("Template object cannot be serialized to JSON")
+    ObjectValue(obj) =>
+      self.add(
+        match obj {
+          FunctionRef(name) => "<function " + name + ">"
+          Method(_, name) => "<method " + name + ">"
+          Cycler(_, _) => "<cycler>"
+          Joiner(_, _) => "<joiner>"
+          Pair(_, _, _) => "<pair>"
+        },
+      )
     ListValue(items) => {
       self.put('[')
       for i, item in items {
@@ -171,7 +193,7 @@ fn TextBuffer::serialize(
           self.add(if indent is None { ", " } else { "," })
         }
         self.newline(depth + 1, indent)
-        self.serialize(item, json, indent, depth + 1)
+        self.serialize(item, json, indent, depth + 1, pretty~)
       }
       if !items.is_empty() {
         self.newline(depth, indent)
@@ -181,7 +203,7 @@ fn TextBuffer::serialize(
     MapValue(entries) => {
       self.put('{')
       let keys = entries.keys().to_array()
-      if json {
+      if json || pretty {
         keys.sort_by(compare_text)
       }
       for i, key in keys {
@@ -191,7 +213,7 @@ fn TextBuffer::serialize(
         self.newline(depth + 1, indent)
         self.quoted(key, json)
         self.add(": ")
-        self.serialize(entries[key], json, indent, depth + 1)
+        self.serialize(entries[key], json, indent, depth + 1, pretty~)
       }
       if !keys.is_empty() {
         self.newline(depth, indent)
@@ -349,5 +371,90 @@ fn builtin_format(
     SafeStr(text)
   } else {
     StrValue(text)
+  }
+}
+
+///|
+/// Try one Python-style line before expanding a container. Reserve space for
+/// the comma or closing delimiters that its parent must append on that line.
+fn TextBuffer::pprint(
+  self : TextBuffer,
+  v : Value,
+  column : Int32,
+  depth : Int32,
+  suffix : Int32,
+) -> Unit raise JinjaError {
+  if depth > 128 {
+    raise RenderError("Value nesting limit exceeded")
+  }
+  if !(v is (ListValue(_) | MapValue(_))) {
+    return self.serialize(v, false, None, depth, pretty=true)
+  }
+  let available = 80 - column - suffix
+  if available > 0 {
+    let trial = TextBuffer::new((4 * available).min(self.remaining))
+    try trial.serialize(v, false, None, depth, pretty=true) catch {
+      RenderError(_) => ()
+      e => raise e
+    } noraise {
+      _ => {
+        let line = trial.out.to_string()
+        if line.char_length() <= available {
+          return self.add(line)
+        }
+      }
+    }
+  }
+  let indent = column + 1
+  let next = fn(index : Int32) raise JinjaError {
+    if index > 0 {
+      self.add(",\n")
+      self.reserve(indent)
+      self.out.write_string(" ".repeat(indent))
+    }
+  }
+  match v {
+    ListValue(items) => {
+      self.put('[')
+      for i, item in items {
+        next(i)
+        self.pprint(
+          item,
+          indent,
+          depth + 1,
+          if i + 1 == items.length() {
+            suffix + 1
+          } else {
+            1
+          },
+        )
+      }
+      self.put(']')
+    }
+    MapValue(entries) => {
+      let keys = entries.keys().to_array()
+      keys.sort_by(compare_text)
+      self.put('{')
+      for i, key in keys {
+        next(i)
+        let quoted = TextBuffer::new(self.remaining)
+        quoted.quoted(key, false)
+        let text = quoted.out.to_string()
+        self.add(text)
+        self.add(": ")
+        self.pprint(
+          entries[key],
+          indent + text.char_length() + 2,
+          depth + 1,
+          if i + 1 == keys.length() {
+            suffix + 1
+          } else {
+            1
+          },
+        )
+      }
+      self.put('}')
+    }
+    _ => ()
   }
 }
