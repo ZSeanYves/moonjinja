@@ -3416,6 +3416,344 @@
       "template": "{{ '%s'|format(1,2) }}",
       "autoescape": false,
       "error": "TypeError"
+    },
+    {
+      "id": 453,
+      "group": "numeric-precision",
+      "template": "{{ n32 }}|{{ n32 is integer }}",
+      "context": {
+        "n32": 2147483647
+      },
+      "autoescape": false,
+      "output": "2147483647|True"
+    },
+    {
+      "id": 454,
+      "group": "numeric-precision",
+      "template": "{{ n32next }}|{{ wide }}",
+      "context": {
+        "n32next": 2147483648,
+        "wide": 4294967296
+      },
+      "autoescape": false,
+      "output": "2147483648|4294967296"
+    },
+    {
+      "id": 455,
+      "group": "numeric-precision",
+      "template": "{{ n32next is integer }}|{{ wide is float }}",
+      "context": {
+        "n32next": 2147483648,
+        "wide": 4294967296
+      },
+      "autoescape": false,
+      "output": "True|False"
+    },
+    {
+      "id": 456,
+      "group": "numeric-precision",
+      "template": "{{ safe }}",
+      "context": {
+        "safe": 9007199254740991
+      },
+      "autoescape": false,
+      "output": "9007199254740991"
+    },
+    {
+      "id": 457,
+      "group": "numeric-precision",
+      "template": "{{ exact }}",
+      "context": {
+        "exact": 9007199254740992
+      },
+      "autoescape": false,
+      "output": "9007199254740992"
+    },
+    {
+      "id": 458,
+      "group": "numeric-precision",
+      "template": "{{ id }}",
+      "context": {
+        "id": 9007199254740993
+      },
+      "autoescape": false,
+      "output": "9007199254740993"
+    },
+    {
+      "id": 459,
+      "group": "numeric-precision",
+      "template": "{{ id64 }}",
+      "context": {
+        "id64": 9223372036854775807
+      },
+      "autoescape": false,
+      "output": "9223372036854775807"
+    },
+    {
+      "id": 460,
+      "group": "numeric-precision",
+      "template": "{{ minus }}",
+      "context": {
+        "minus": -9007199254740993
+      },
+      "autoescape": false,
+      "output": "-9007199254740993"
+    },
+    {
+      "id": 461,
+      "group": "numeric-precision",
+      "template": "{{ exact == id }}",
+      "context": {
+        "exact": 9007199254740992,
+        "id": 9007199254740993
+      },
+      "autoescape": false,
+      "output": "False"
+    },
+    {
+      "id": 462,
+      "group": "numeric-precision",
+      "template": "{{ id - exact }}",
+      "context": {
+        "exact": 9007199254740992,
+        "id": 9007199254740993
+      },
+      "autoescape": false,
+      "output": "1"
+    },
+    {
+      "id": 463,
+      "group": "numeric-precision",
+      "template": "{{ rows|unique|list|length }}",
+      "context": {
+        "rows": [
+          9007199254740992,
+          9007199254740993
+        ]
+      },
+      "autoescape": false,
+      "output": "2"
+    },
+    {
+      "id": 464,
+      "group": "numeric-precision",
+      "template": "{{ id|tojson }}",
+      "context": {
+        "id": 9007199254740993
+      },
+      "autoescape": false,
+      "output": "9007199254740993"
+    },
+    {
+      "id": 465,
+      "group": "numeric-precision",
+      "template": "{{ 9007199254740993 }}",
+      "context": {},
+      "autoescape": false,
+      "output": "9007199254740993"
+    },
+    {
+      "id": 466,
+      "group": "numeric-precision",
+      "template": "{{ '9007199254740993'|int }}",
+      "context": {},
+      "autoescape": false,
+      "output": "9007199254740993"
+    },
+    {
+      "id": 467,
+      "group": "numeric-precision",
+      "template": "{{ integral }}|{{ integral is float }}",
+      "context": {
+        "integral": 2.0
+      },
+      "autoescape": false,
+      "output": "2.0|True"
+    },
+    {
+      "id": 468,
+      "group": "numeric-precision",
+      "template": "{{ 2.0 }}|{{ 2.0 is float }}",
+      "context": {},
+      "autoescape": false,
+      "output": "2.0|True"
+    },
+    {
+      "id": 469,
+      "group": "numeric-precision",
+      "template": "{{ negzero }}|{{ '%+.1f'|format(negzero) }}",
+      "context": {
+        "negzero": -0.0
+      },
+      "autoescape": false,
+      "output": "-0.0|-0.0"
+    },
+    {
+      "id": 470,
+      "group": "numeric-precision",
+      "template": "{{ tiny }}",
+      "context": {
+        "tiny": 1e-7
+      },
+      "autoescape": false,
+      "output": "1e-07"
+    },
+    {
+      "id": 471,
+      "group": "numeric-precision",
+      "template": "{{ large }}",
+      "context": {
+        "large": 1e20
+      },
+      "autoescape": false,
+      "output": "1e+20"
+    },
+    {
+      "id": 472,
+      "group": "numeric-precision",
+      "template": "{{ subnormal }}",
+      "context": {
+        "subnormal": 5e-324
+      },
+      "autoescape": false,
+      "output": "5e-324"
+    },
+    {
+      "id": 473,
+      "group": "numeric-precision",
+      "template": "{{ a+b }}",
+      "context": {
+        "a": 0.1,
+        "b": 0.2
+      },
+      "autoescape": false,
+      "output": "0.30000000000000004"
+    },
+    {
+      "id": 474,
+      "group": "numeric-precision",
+      "template": "{{ x|round(2) }}|{{ y|round(2) }}|{{ (-x)|round(2) }}",
+      "context": {
+        "x": 2.675,
+        "y": 2.625
+      },
+      "autoescape": false,
+      "output": "2.67|2.62|-2.67"
+    },
+    {
+      "id": 475,
+      "group": "numeric-precision",
+      "template": "{{ '%.2f|%.2f|%.2f'|format(x,y,-x) }}",
+      "context": {
+        "x": 2.675,
+        "y": 2.625
+      },
+      "autoescape": false,
+      "output": "2.67|2.62|-2.67"
+    },
+    {
+      "id": 476,
+      "group": "numeric-precision",
+      "template": "{{ '%.30f'|format(a) }}",
+      "context": {
+        "a": 0.1
+      },
+      "autoescape": false,
+      "output": "0.100000000000000005551115123126"
+    },
+    {
+      "id": 477,
+      "group": "numeric-precision",
+      "template": "{{ 1.0 // a }}",
+      "context": {
+        "a": 0.1
+      },
+      "autoescape": false,
+      "output": "9.0"
+    },
+    {
+      "id": 478,
+      "group": "numeric-precision",
+      "template": "{{ 1.0 % a }}",
+      "context": {
+        "a": 0.1
+      },
+      "autoescape": false,
+      "output": "0.09999999999999995"
+    },
+    {
+      "id": 479,
+      "group": "numeric-precision",
+      "template": "{{ 0.3 % 0.1 }}",
+      "context": {},
+      "autoescape": false,
+      "output": "0.09999999999999998"
+    },
+    {
+      "id": 480,
+      "group": "numeric-precision",
+      "template": "{{ 1250|round(-2) }}|{{ 1350|round(-2) }}",
+      "context": {},
+      "autoescape": false,
+      "output": "1200|1400"
+    },
+    {
+      "id": 481,
+      "group": "numeric-precision",
+      "template": "{{ 2**63 }}",
+      "context": {},
+      "autoescape": false,
+      "output": "9223372036854775808"
+    },
+    {
+      "id": 482,
+      "group": "numeric-precision",
+      "template": "{{ '%.3e'|format(tiny) }}",
+      "context": {
+        "tiny": 1e-7
+      },
+      "autoescape": false,
+      "output": "1.000e-07"
+    },
+    {
+      "id": 483,
+      "group": "numeric-precision",
+      "template": "{{ '%.6g'|format(large) }}",
+      "context": {
+        "large": 1e20
+      },
+      "autoescape": false,
+      "output": "1e+20"
+    },
+    {
+      "id": 484,
+      "group": "numeric-precision",
+      "template": "{{ (n32 + 1) * 2 - 1 }}",
+      "context": {
+        "n32": 2147483647
+      },
+      "autoescape": false,
+      "output": "4294967295"
+    },
+    {
+      "id": 485,
+      "group": "numeric-precision",
+      "template": "{{ '%d'|format(id64) }}",
+      "context": {
+        "id64": 9223372036854775807
+      },
+      "autoescape": false,
+      "output": "9223372036854775807"
+    },
+    {
+      "id": 486,
+      "group": "numeric-precision",
+      "template": "{{ [a,a,a,a,a,a,a,a,a,a]|sum }}",
+      "context": {
+        "a": 0.1
+      },
+      "autoescape": false,
+      "output": "1.0"
     }
   ]
 }

@@ -141,17 +141,19 @@ fn TextBuffer::serialize(
     BoolValue(b) =>
       self.add(if json { b.to_string() } else if b { "True" } else { "False" })
     IntValue(i) => self.add(i.to_string())
-    DoubleValue(n) => {
-      let text = n.to_string()
-      self.add(text)
-      if n.trunc() == n &&
-        n >= @int.MIN_VALUE.to_double() &&
-        n <= @int.MAX_VALUE.to_double() &&
-        !text.contains(".") &&
-        !text.contains("e") {
-        self.add(".0")
-      }
-    }
+    DoubleValue(n) if json && !n.is_finite() =>
+      self.add(
+        if n.is_nan() {
+          "NaN"
+        } else if n < 0.0 {
+          "-Infinity"
+        } else {
+          "Infinity"
+        },
+      )
+    DoubleValue(n) => self.add(float_text(n))
+    ObjectValue(Wide(n)) => self.add(n.to_string())
+    ObjectValue(Decimal(q)) => self.add(q.text())
     StrValue(s) | SafeStr(s) =>
       if json || depth > 0 {
         let markup = !json && v is SafeStr(_)
@@ -185,6 +187,9 @@ fn TextBuffer::serialize(
     ObjectValue(obj) =>
       self.add(
         match obj {
+          Record(r) => r.display
+          Wide(n) => n.to_string()
+          Decimal(q) => q.text()
           SilentUndefined => ""
           FunctionRef(name) => "<function " + name + ">"
           Method(_, name) => "<method " + name + ">"

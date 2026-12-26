@@ -4,6 +4,7 @@
 
 ///|
 priv struct Cursor {
+  filter_tags : Map[String, String]
   mut val : Int32
   spans : Array[SourceSpan]
   mut usage : MacroUsage?
@@ -154,6 +155,7 @@ priv enum Expr {
   Index(Expr, Expr)
   Attribute(Expr, String)
   Slice(Expr, Expr?, Expr?, Expr?)
+  Do(Expr)
   Output(Expr, SourceSpan)
   TestCall(Expr, String, Bool, Array[Argument])
   FunctionCall(Call)
@@ -238,13 +240,14 @@ fn parse_fail(
 ///|
 fn parse(
   stream : TokenStream,
+  filter_tags~ : Map[String, String] = {},
   max_depth~ : Int32 = 256,
   enable_macros~ : Bool = true,
   enable_multi_template~ : Bool = true,
   enable_loop_controls~ : Bool = true,
 ) -> Template raise JinjaError {
   let tokens = stream.tokens
-  let i : Cursor = { val: 0, spans: stream.spans, usage: None, }
+  let i : Cursor = { filter_tags, val: 0, spans: stream.spans, usage: None, }
   let len = tokens.length()
   try {
     validate_parse_depth(tokens, max_depth, i)
@@ -505,25 +508,28 @@ fn to_value_from_token_lit(lit : String) -> Value raise JinjaError {
     "false" => BoolValue(false)
     "null" => Null
     _ => {
-      if lit.has_prefix("0x") ||
-        lit.has_prefix("0X") ||
-        lit.has_prefix("0o") ||
-        lit.has_prefix("0O") ||
-        lit.has_prefix("0b") ||
-        lit.has_prefix("0B") {
-        let n = @string.parse_int64(lit, radix=0) catch {
-          _ => raise ParseError("Invalid integer literal")
+      let clean = lit.replace_all(old="_", new="")
+      let radix = match clean[:clean.length().min(2)].to_owned().to_lower() {
+        "0x" => 16
+        "0b" => 2
+        "0o" => 8
+        _ => 10
+      }
+      if radix == 10 &&
+        (clean.contains(".") || clean.contains("e") || clean.contains("E")) {
+        let n = @string.parse_double(clean[:]) catch {
+          _ => raise ParseError("Invalid numeric literal")
         }
-        return number_value(n.to_double())
+        return DoubleValue(n)
       }
-      let number = @string.parse_double(lit.replace_all(old="_", new="")[:]) catch {
-        _ => raise ParseError("Invalid numeric literal")
+      let start = if radix == 10 { 0 } else { 2 }
+      let parsed = parse_whole(clean[start:], radix) catch {
+        _ => raise ParseError("Integer size limit exceeded")
       }
-      if lit.contains(".") || lit.contains("e") || lit.contains("E") {
-        DoubleValue(number)
-      } else {
-        number_value(number)
+      guard parsed is Some(v) else {
+        raise ParseError("Invalid integer literal")
       }
+      v
     }
   }
 }
@@ -605,7 +611,7 @@ fn parse_binary_expr(
         let name = match peek(tokens, i.val) {
           Identifier(name) | Literal("true" | "false" as name) => {
             i.val += 1
-            name
+            extension_name(tokens, i, name)
           }
           _ => raise ParseError("Expected test name after 'is'")
         }
@@ -824,6 +830,24 @@ fn parse_filters(
 }
 
 ///|
+fn extension_name(
+  tokens : Array[Token],
+  i : Cursor,
+  first : String,
+) -> String raise JinjaError {
+  let parts = [first]
+  while is_delim(peek(tokens, i.val), '.') {
+    i.val += 1
+    guard peek(tokens, i.val) is Identifier(name) else {
+      raise ParseError("Expected extension name after '.'")
+    }
+    parts.push(name)
+    i.val += 1
+  }
+  parts.join(".")
+}
+
+///|
 fn parse_filter_calls(
   tokens : Array[Token],
   i : Cursor,
@@ -839,6 +863,7 @@ fn parse_filter_calls(
       raise ParseError("Expected filter name after '|'")
     }
     i.val += 1
+    let name = extension_name(tokens, i, name)
     let args = if is_delim(peek(tokens, i.val), '(') {
       parse_call_args(tokens, i, len)
     } else {
@@ -1096,6 +1121,16 @@ fn parse_expr_list(
               }
               i.val += 1
               out.push(Expr::Continue)
+            } else if id == "do" {
+              i.val += 2
+              out.push(Do(parse_expr(tokens, i, len)))
+              expect_block_end(tokens, i, "Expected end of do tag")
+            } else if i.filter_tags.get(id) is Some(name) {
+              let span = i.spans[i.val]
+              i.val += 2
+              let expr = parse_expr(tokens, i, len)
+              expect_block_end(tokens, i, "Expected end of filter tag")
+              out.push(Output(FilterChain(expr, [{ name, args: [], }]), span))
             } else {
               raise ParseError("Unknown block tag")
             }

@@ -107,13 +107,15 @@ fn builtin_format(
       }
       'd' | 'i' | 'u' | 'o' | 'x' | 'X' => {
         let n = match arg {
-          IntValue(v) => v.to_int64()
-          BoolValue(flag) => if flag { 1L } else { 0L }
-          DoubleValue(v) if kind is ('d' | 'i' | 'u') &&
-            v.abs() < 9.223372036854776e18 => v.trunc().to_int64()
+          BoolValue(flag) => if flag { 1N } else { 0N }
+          DoubleValue(v) if kind is ('d' | 'i' | 'u') && v.is_finite() =>
+            exact_float(v.trunc()).units
+          ObjectValue(Decimal(v)) if kind is ('d' | 'i' | 'u') =>
+            v.units / pow10(v.places)
+          _ if arg.as_bigint() is Some(n) => n
           _ => raise RenderError("Expected integer format argument")
         }
-        if n < 0 {
+        if n < 0N {
           sign = "-"
         }
         let radix = match kind {
@@ -121,7 +123,7 @@ fn builtin_format(
           'o' => 8
           _ => 10
         }
-        let body = (if n < 0 { -n } else { n }).to_string(radix~)
+        let body = n.abs().to_string(radix~)
         if alternate && radix != 10 {
           sign += if kind == 'o' {
             "0o"
@@ -134,16 +136,20 @@ fn builtin_format(
         let zeros = (precision.unwrap_or(0) - body.length()).max(0)
         "0".repeat(zeros) + (if kind == 'X' { body.to_upper() } else { body })
       }
-      'f' | 'F' => {
+      'f' | 'F' | 'e' | 'E' | 'g' | 'G' => {
         guard arg.as_string() is None && numeric_input(arg) is Some(n) else {
           raise RenderError("Expected numeric format argument")
         }
-        if n.reinterpret_as_uint64() >> 63 != 0UL {
+        if !n.is_nan() && n.reinterpret_as_uint64() >> 63 != 0UL {
           sign = "-"
         }
         let p = precision.unwrap_or(6)
-        let body = fixed_decimal(n.abs(), p, alternate)
-        if kind == 'F' {
+        let body = if !n.is_finite() || kind is ('f' | 'F') {
+          fixed_decimal(n.abs(), p, alternate)
+        } else {
+          scientific_decimal(n.abs(), p, alternate, kind is ('g' | 'G'))
+        }
+        if kind is ('F' | 'G' | 'E') {
           body.to_upper()
         } else {
           body
@@ -177,9 +183,100 @@ fn builtin_format(
 }
 
 ///|
-/// Format a non-negative double exactly. Multiplying by 10^p in floating
-/// point can introduce a false tie. Scale the significand by 5^p instead,
-/// then round the remaining binary fraction to nearest, ties to even.
+fn exponent_text(e : Int32) -> String {
+  (if e < 0 { "e-" } else { "e+" }) +
+  (if e.abs() < 10 { "0" } else { "" }) +
+  e.abs().to_string()
+}
+
+// Render significant digits with the decimal point after 'point' digits.
+
+///|
+fn point_text(digits : String, point : Int32, alternate : Bool) -> String {
+  if point <= 0 {
+    return "0." + "0".repeat(-point) + digits
+  }
+  if point >= digits.length() {
+    return digits +
+      "0".repeat(point - digits.length()) +
+      (if alternate { "." } else { "" })
+  }
+  digits[:point].to_owned() + "." + digits[point:].to_owned()
+}
+
+///|
+fn float_text(n : Double) -> String {
+  if n.is_nan() {
+    return "nan"
+  }
+  let sign = if n.reinterpret_as_uint64() >> 63 != 0UL { "-" } else { "" }
+  if !n.is_finite() {
+    return sign + "inf"
+  }
+  if n == 0.0 {
+    return sign + "0.0"
+  }
+  let raw = n.abs().to_string()
+  if n.abs() >= 0.0001 && n.abs() < 1.0e16 && !raw.contains("e") {
+    return sign + raw + (if raw.contains(".") { "" } else { ".0" })
+  }
+  let (body, exp) = match raw.split_once("e") {
+    Some((mantissa, e)) =>
+      (mantissa.to_owned(), @string.parse_int(e) catch { _ => 0 })
+    None => (raw, 0)
+  }
+  let point = body.find(".").unwrap_or(body.length())
+  let full = body.replace_all(old=".", new="")
+  let trimmed = full.trim_start(chars="0")
+  let e = exp + point - 1 - (full.length() - trimmed.length())
+  let digits = trimmed.trim_end(chars="0").to_owned()
+  if e < -4 || e >= 16 {
+    return sign + point_text(digits, 1, false) + exponent_text(e)
+  }
+  sign +
+  point_text(digits, e + 1, false) +
+  (if e >= digits.length() - 1 { ".0" } else { "" })
+}
+
+// Round the exact binary value once before choosing the exponent for %g.
+
+///|
+fn scientific_decimal(
+  n : Double,
+  p : Int32,
+  alternate : Bool,
+  general : Bool,
+) -> String {
+  let f = exact_float(n)
+  let precision = if general { p.max(1) } else { p + 1 }
+  let mut e = if n == 0.0 {
+    0
+  } else {
+    f.units.to_string().length() - 1 - f.places
+  }
+  let used = precision.min(1075)
+  let mut raw = f.rounded(used - 1 - e).to_string()
+  if raw.length() > used {
+    e += 1
+    raw = raw[:used].to_owned()
+  }
+  let digits = if general && !alternate {
+    if n == 0.0 {
+      "0"
+    } else {
+      raw.trim_end(chars="0").to_owned()
+    }
+  } else {
+    raw + "0".repeat(precision - raw.length())
+  }
+  if general && e >= -4 && e < precision {
+    point_text(digits, e + 1, alternate)
+  } else {
+    point_text(digits, 1, alternate) + exponent_text(e)
+  }
+}
+
+///|
 fn fixed_decimal(
   number : Double,
   precision : Int32,
@@ -188,36 +285,7 @@ fn fixed_decimal(
   if !number.is_finite() {
     return if number.is_nan() { "nan" } else { "inf" }
   }
-  // The smallest subnormal is 2^-1074. Later digits are necessarily zero.
   let p = precision.min(1074)
-  let bits = number.reinterpret_as_uint64()
-  let exponent = (bits >> 52).to_int()
-  let fraction = bits & 0x000fffffffffffffUL
-  let mantissa = if exponent == 0 { fraction } else { fraction | (1UL << 52) }
-  let power = exponent.max(1) - 1023 - 52 + p
-  let scaled = @bigint.BigInt::from_uint64(mantissa) *
-    5N.pow(@bigint.BigInt::from_int(p))
-  let whole = if power >= 0 {
-    scaled << power
-  } else {
-    let q = scaled >> -power
-    let remainder = scaled - (q << -power)
-    let halfway = 1N << (-power - 1)
-    if remainder > halfway || (remainder == halfway && (q & 1N) == 1N) {
-      q + 1N
-    } else {
-      q
-    }
-  }
-  let digits = whole.to_string()
-  if p == 0 {
-    return digits + (if alternate { "." } else { "" })
-  }
-  let cut = digits.length() - p
-  let body = if cut > 0 {
-    digits[:cut].to_owned() + "." + digits[cut:].to_owned()
-  } else {
-    "0." + "0".repeat(-cut) + digits
-  }
-  body + "0".repeat(precision - p)
+  let digits = exact_float(number).rounded(p).to_string()
+  point_text(digits, digits.length() - p, alternate) + "0".repeat(precision - p)
 }

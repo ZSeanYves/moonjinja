@@ -75,7 +75,9 @@ fn compare_case(
 
 ///|
 test "Jinja exact output and typed rejection, buffered and streaming" {
-  let corpus : Corpus = @json.from_json(@json.parse(jinja_json))
+  let corpus : Corpus = @json.from_json(
+    @json.parse(jinja_json, preserve_number_repr=true),
+  )
   assert_false(corpus.cases.is_empty())
   let failed = []
   for index, sample in corpus.cases {
@@ -173,7 +175,9 @@ fn expect_rejection(
 
 ///|
 test "built-in spellings and keyword typos are checked by actual calls" {
-  let corpus : Corpus = @json.from_json(@json.parse(jinja_json))
+  let corpus : Corpus = @json.from_json(
+    @json.parse(jinja_json, preserve_number_repr=true),
+  )
   let env = @moonjinja.Environment::new()
   let mut keywords = 0
   let mut names = 0

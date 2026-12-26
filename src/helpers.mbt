@@ -1,6 +1,9 @@
 ///|
 /// Opaque outside the engine. A template can only access the members below.
 enum TemplateObject {
+  Record(HostRecord)
+  Wide(@bigint.BigInt)
+  Decimal(Fixed)
   SilentUndefined // An inline conditional without an else clause.
   FunctionRef(String)
   Method(Value, String)
@@ -13,8 +16,52 @@ enum TemplateObject {
 }
 
 ///|
+priv struct HostRecord {
+  fields : Map[String, Value]
+  methods : Map[String, String]
+  items : Value?
+  display : String
+}
+
+///|
+/// Expose explicit attributes and bound methods. Each method maps to an
+/// environment function receiving this record as its first argument.
+/// Optional list or map items take precedence in bracket lookups only.
+pub fn Value::record(
+  fields : Map[String, Value],
+  methods~ : Map[String, String] = {},
+  items? : Value,
+  display~ : String = "<record>",
+) -> Value raise JinjaError {
+  if items is Some(v) && !(v is (ListValue(_) | MapValue(_))) {
+    raise RenderError("Record items must be a list or map")
+  }
+  ObjectValue(Record({ fields, methods, items, display, }))
+}
+
+///|
+/// Read an explicit field of a record passed to an extension.
+pub fn Value::field(self : Value, name : String) -> Value? {
+  if self is ObjectValue(Record(record)) {
+    record.fields.get(name)
+  } else {
+    None
+  }
+}
+
+///|
 fn TemplateObject::attribute(self : TemplateObject, name : String) -> Value {
   match (self, name) {
+    (Record(r), key) =>
+      match r.fields.get(key) {
+        Some(v) => v
+        None =>
+          match r.methods.get(key) {
+            Some(f) => ObjectValue(Method(ObjectValue(self), f))
+            None => Undefined
+          }
+      }
+    (Decimal(_), "quantize") => ObjectValue(Method(ObjectValue(self), name))
     (Cycler(items, pos), "current") => items[pos.val]
     (Cycler(_, pos), "pos") => IntValue(pos.val)
     (Cycler(items, _), "items") => ListValue(items)
@@ -66,7 +113,23 @@ fn get_attribute(
       | "isupper"
       | "find"
       | "count") => ObjectValue(Method(base, name))
+    ObjectValue(Record(r) as obj) if items => {
+      let v = obj.attribute(name)
+      if v is Undefined && r.items is Some(data) {
+        lookup(data, StrValue(name))
+      } else {
+        v
+      }
+    }
     ObjectValue(obj) => obj.attribute(name)
+    ListValue(values) if name == "append" && !state.options.sandboxed => {
+      state.consume(state.local_lists.length())
+      if state.local_lists.any(list => physical_equal(list, values)) {
+        ObjectValue(Method(base, name))
+      } else {
+        Undefined
+      }
+    }
     MapValue(m) if items && !(name is ("items" | "values" | "keys" | "get")) =>
       m.get(name).unwrap_or(Undefined)
     MapValue(m) if state.namespaces.any(ns => physical_equal(m, ns)) =>
@@ -87,6 +150,32 @@ fn invoke_value(
   state : EngineState,
 ) -> Value raise JinjaError {
   match callee {
+    ObjectValue(Method(ObjectValue(Record(_)) as receiver, name)) =>
+      return invoke_value(
+        ObjectValue(FunctionRef(name)),
+        [receiver] + args,
+        kwargs,
+        state,
+      )
+    ObjectValue(Method(ListValue(items), "append")) => {
+      // A callback can return a method captured by an earlier render.
+      if state.options.sandboxed {
+        raise RenderError("append is not allowed in sandbox mode")
+      }
+      guard args is [v] && kwargs.is_empty() else {
+        raise RenderError("append expects one positional argument")
+      }
+      // Snapshot the element so that appending the list to itself cannot create a cycle.
+      state.consume(1)
+      items.push(deep_clone_value(state, v))
+      return Null
+    }
+    ObjectValue(Method(ObjectValue(Decimal(n)), "quantize")) => {
+      guard kwargs.is_empty() && args is [ObjectValue(Decimal(scale))] else {
+        raise RenderError("quantize expects a decimal argument")
+      }
+      return n.quantize(scale.places)
+    }
     ObjectValue(Macro(handle)) =>
       return invoke_macro(handle, args, kwargs, state)
     ObjectValue(Loop(info, i)) =>

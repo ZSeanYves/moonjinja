@@ -4,6 +4,14 @@ fn lookup(base : Value, key : Value) -> Value raise JinjaError {
     (Undefined | ObjectValue(SilentUndefined), _) =>
       raise RenderError("Undefined value used in lookup")
     (MapValue(m), StrValue(k) | SafeStr(k)) => m.get(k).unwrap_or(Undefined)
+    (ObjectValue(Record(r) as obj), _) => {
+      let v = if r.items is Some(data) { lookup(data, key) } else { Undefined }
+      if v is Undefined && key.as_string() is Some(name) {
+        obj.attribute(name)
+      } else {
+        v
+      }
+    }
     (ObjectValue(obj), StrValue(name) | SafeStr(name)) => obj.attribute(name)
     (ListValue(items) | ObjectValue(Tuple(items, _)), IntValue(i)) =>
       items.get(if i < 0 { items.length() + i } else { i }).unwrap_or(Undefined)
@@ -67,6 +75,7 @@ fn iterable_items(
   state : EngineState,
 ) -> Array[Value] raise JinjaError {
   match value {
+    ObjectValue(Record({ items: Some(v), .. })) => iterable_items(v, state)
     ObjectValue(Tuple(items, _)) => items
     ListValue(items) => items
     MapValue(entries) => {
@@ -179,9 +188,15 @@ fn check_assignment(
         Method(base, _) | Joiner(base, _) => check_assignment(base, ns, state)
         Cycler(items, _) | Tuple(items, _) =>
           check_assignment(ListValue(items), ns, state)
+        Record(r) => {
+          check_assignment(MapValue(r.fields), ns, state)
+          if r.items is Some(v) {
+            check_assignment(v, ns, state)
+          }
+        }
         Module(exports) => check_assignment(MapValue(exports), ns, state)
         Loop(info, _) => check_assignment(ListValue(info.items), ns, state)
-        SilentUndefined | FunctionRef(_) | Macro(_) => ()
+        Wide(_) | Decimal(_) | SilentUndefined | FunctionRef(_) | Macro(_) => ()
       }
       state.leave()
     }

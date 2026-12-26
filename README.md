@@ -9,7 +9,7 @@ Wasm GC, JavaScript and native targets.
 ## Install
 
 ```sh
-moon add ZSeanYves/moonjinja@0.3.0
+moon add ZSeanYves/moonjinja@0.4.0
 ```
 
 Add the import to your executable package’s `moon.pkg`.
@@ -53,5 +53,14 @@ println(page.render({ "name": "Ada" })) // Moon / Ada
 
 `RenderOptions::jinja()` prints missing variables as empty strings and strips
 one trailing newline. All 99 Jinja 3.1.6 built-in names have test cases.
-When [upgrading from 0.2.1](CHANGELOG.md#upgrading-from-021), check templates
-that rely on Python objects, custom extensions or numeric precision.
+
+## Porting from Python
+
+Pass typed values with `page.render_json(data, values=...)`. Use
+`Value::decimal("19.9900")` for money and `Value::integer("9007199254740993")`
+for large IDs. When parsing JSON, set `preserve_number_repr=true` to keep integer
+digits and distinguish `2` from `2.0`.
+
+Expose fields and methods with `Value::record` and register extensions in
+MoonBit. See the [migration notes](CHANGELOG.md#upgrading-from-030) for supported
+operations and limits. MoonJinja does not execute Python code.

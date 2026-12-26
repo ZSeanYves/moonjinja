@@ -22,9 +22,20 @@ struct RenderOptions {
 ///|
 /// Read-only metadata passed to context-aware extensions.
 struct ExtensionContext {
+  variables : Map[String, Value]
   template_name : String
   autoescape : Bool
   sandboxed : Bool
+}
+
+///|
+/// Read an isolated copy of a requested root variable. Loop and with
+/// bindings are not part of the template's exported context.
+pub fn ExtensionContext::lookup(
+  self : ExtensionContext,
+  name : String,
+) -> Value? {
+  self.variables.get(name)
 }
 
 ///|
@@ -186,6 +197,7 @@ struct Environment {
     String,
     (EngineState, Value, Array[Value], Map[String, Value]) -> Value raise JinjaError,
   ]
+  filter_tags : Map[String, String]
   globals : Map[String, Value]
   sources : Map[String, String]
   compiled : Map[String, Template]
@@ -227,6 +239,7 @@ let builtin_registry : Environment = {
 ///|
 fn empty_environment(options : RenderOptions) -> Environment {
   {
+    filter_tags: Map([]),
     globals: Map([]),
     sources: Map([]),
     compiled: Map([]),
@@ -409,6 +422,18 @@ pub fn Environment::remove_filter(self : Environment, name : String) -> Unit {
 }
 
 ///|
+/// Render a single-expression tag through a filter, with its usual
+/// autoescape, argument isolation, and sandbox permissions.
+pub fn Environment::add_filter_tag(
+  self : Environment,
+  name : String,
+  filter : String,
+) -> Unit {
+  self.filter_tags[name] = filter
+  self.clear_cache()
+}
+
+///|
 pub fn Environment::add_context_filter(
   self : Environment,
   name : String,
@@ -416,10 +441,11 @@ pub fn Environment::add_context_filter(
     Value,
     String,
   ],
+  capture~ : Array[String] = [],
 ) -> Unit {
   self.filters[name] = (state, v, args, kwargs) => {
     let result = filter(
-      extension_context(state),
+      extension_context(state, capture),
       deep_clone_value(state, v),
       args.map(arg => deep_clone_value(state, arg)),
       deep_clone_map(state, kwargs),
@@ -460,10 +486,11 @@ pub fn Environment::add_context_function(
     Value,
     String,
   ],
+  capture~ : Array[String] = [],
 ) -> Unit {
   self.functions[name] = (state, args, kwargs) => {
     let result = function(
-      extension_context(state),
+      extension_context(state, capture),
       args.map(arg => deep_clone_value(state, arg)),
       deep_clone_map(state, kwargs),
     )
@@ -503,10 +530,11 @@ pub fn Environment::add_context_test(
     Bool,
     String,
   ],
+  capture~ : Array[String] = [],
 ) -> Unit {
   self.tests[name] = (state, v, args, kwargs) => {
     let result = test_function(
-      extension_context(state),
+      extension_context(state, capture),
       deep_clone_value(state, v),
       args.map(arg => deep_clone_value(state, arg)),
       deep_clone_map(state, kwargs),
@@ -675,6 +703,7 @@ fn Environment::compile_source(
   }
   parse(
     tokenize(source, self.options.val),
+    filter_tags=self.filter_tags,
     max_depth=self.options.val.max_parse_depth,
     enable_macros=self.options.val.enable_macros,
     enable_multi_template=self.options.val.enable_multi_template,
@@ -820,12 +849,14 @@ pub fn[T : ToJson] CompiledTemplate::render(
 }
 
 ///|
+/// Typed values override same-name keys in the JSON context for this render.
 pub fn CompiledTemplate::render_json(
   self : CompiledTemplate,
   value : Json,
+  values~ : Map[String, Value] = {},
 ) -> String raise JinjaError {
   let output = RenderOutput::Buffered(StringBuilder())
-  self.render_into(value, output)
+  self.render_into(value, values, output)
   output.to_string()
 }
 
@@ -835,8 +866,9 @@ pub fn CompiledTemplate::render_json_to(
   self : CompiledTemplate,
   value : Json,
   write : (String) -> Unit,
+  values~ : Map[String, Value] = {},
 ) -> Unit raise JinjaError {
-  self.render_into(value, Streaming(write))
+  self.render_into(value, values, Streaming(write))
 }
 
 ///|
@@ -875,7 +907,7 @@ fn value_from_json(value : Json, depth : Int32) -> Value raise JinjaError {
     Null => Value::Null
     True => BoolValue(true)
     False => BoolValue(false)
-    Number(number, ..) => number_value(number)
+    Number(number, repr~) => json_number(number, repr)
     String(text) => StrValue(text)
     Array(items) =>
       ListValue(items.map(item => value_from_json(item, depth - 1)))
