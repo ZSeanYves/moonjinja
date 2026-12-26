@@ -93,6 +93,7 @@ priv struct BlockContext {
 
 ///|
 priv struct EngineState {
+  decimal : DecimalRuntime
   environment : Environment
   mut options : RenderOptions
   mut fuel : Int32
@@ -182,12 +183,29 @@ fn CompiledTemplate::render_into(
   value : Json,
   values : Map[String, Value],
   output : RenderOutput,
+  decimal_flags : Array[DecimalSignal]?,
 ) -> Unit raise JinjaError {
   let environment = self.environment
   let name = self.name.unwrap_or("<string>")
   let options = environment.options_for(name)
   let root = context_from_json(value, options.max_recursion)
+  let flags = []
+  // A template may clear its own flags. Keep the caller's accumulated
+  // diagnostics separate, including when a signal interrupts rendering.
+  defer (if decimal_flags is Some(out) {
+    for signal in flags {
+      if !out.contains(signal) {
+        out.push(signal)
+      }
+    }
+  })
   let state : EngineState = {
+    decimal: {
+      math: options.decimal,
+      traps: options.decimal_traps.copy(),
+      flags,
+      capitals: true,
+    },
     environment,
     options,
     fuel: options.fuel,
@@ -631,7 +649,7 @@ fn eval_expression(
     Literal(value) => value
     TupleLiteral(fields) =>
       ObjectValue(
-        Tuple(fields.map(e => eval_engine_expr(e, context, state)), false),
+        Tuple(fields.map(e => eval_engine_expr(e, context, state)), Plain),
       )
     ListLiteral(expressions) =>
       ListValue(
@@ -657,12 +675,14 @@ fn eval_expression(
         (UnOp::Neg, DoubleValue(number)) => DoubleValue(-number)
         (UnOp::Neg, ObjectValue(Wide(n))) => integer(-n)
         (UnOp::Neg, ObjectValue(Decimal(q))) =>
-          decimal_value(-q.units, q.places)
+          state.decimal.result(q.minus(state.decimal.math))
+        (UnOp::Pos, ObjectValue(Decimal(q))) =>
+          state.decimal.result(q.plus(state.decimal.math))
         (
           UnOp::Pos,
           IntValue(_)
           | DoubleValue(_)
-          | ObjectValue(Wide(_) | Decimal(_)) as number,
+          | ObjectValue(Wide(_)) as number,
         ) => number
         _ => raise RenderError("Invalid unary operation")
       }
@@ -977,9 +997,9 @@ fn deep_clone_value(
     ObjectValue(obj) => {
       state.enter()
       let cloned : TemplateObject = match obj {
-        Tuple(items, group) => {
+        Tuple(items, kind) => {
           state.consume(items.length())
-          Tuple(items.map(v => deep_clone_value(state, v)), group)
+          Tuple(items.map(v => deep_clone_value(state, v)), kind)
         }
         Record(r) =>
           Record({
@@ -989,6 +1009,7 @@ fn deep_clone_value(
             items: r.items.map(v => deep_clone_value(state, v)),
           })
         Module(exports) => Module(deep_clone_map(state, exports))
+        DecimalContext(c) => DecimalContext(c.copy())
         Wide(_) | Decimal(_) | SilentUndefined | Macro(_) => obj
         Loop(info, index) => {
           state.consume(info.items.length())

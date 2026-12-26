@@ -53,7 +53,7 @@ fn invoke_macro(
   }
   if signature.usage.varargs {
     let start = arguments.length().min(signature.params.length())
-    params["varargs"] = ObjectValue(Tuple(arguments[start:].to_owned(), false))
+    params["varargs"] = ObjectValue(Tuple(arguments[start:].to_owned(), Plain))
   } else if arguments.length() > signature.params.length() {
     raise RenderError("Too many arguments for macro " + handle.name)
   }

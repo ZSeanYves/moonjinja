@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.5.0 - 2026-12-27
+
+### Upgrading from 0.4.0
+
+Decimal arithmetic now uses [moonbit-community/decimal](https://github.com/moonbit-community/decimal)
+with Python's default precision of 28 significant digits and half-even rounding.
+Construction from text stays exact. Recurring division now rounds to the
+current precision. Review snapshots for long coefficients, negative rounding
+precision and decimals in containers. To serialize an amount as a JSON string,
+use `{{ amount|string|tojson }}`. Applying `tojson` directly raises a type error.
+
+### Decimal contexts
+
+Set precision and traps with `with_decimal_context`. The default traps are
+`InvalidOperation`, `DivisionByZero` and `Overflow`.
+
+```moonbit
+let options = @moonjinja.RenderOptions::default().with_decimal_context(precision=8)
+let env = @moonjinja.Environment::new(options~)
+env.add_decimal_globals()
+let page = env.from_string(
+  "{{ (total / 3).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) }}",
+)
+let flags = []
+let text = page.render_json(
+  Json::empty_object(),
+  values={ "total": @moonjinja.Value::decimal("100.00") },
+  decimal_flags=flags,
+)
+println(text) // 33.33
+println(flags.contains(Inexact)) // true
+```
+
+- Register the constructor, rounding constants, signals, `Context` and
+  `getcontext` with `add_decimal_globals`. Typed inputs and instance methods
+  also work without these globals. Extensions can use `Value::from_decimal`
+  and `Value::as_decimal` to preserve the underlying value.
+- Each render has independent flags and traps. Both JSON rendering methods
+  accept an array for collecting signals, including on failure.
+  `with_decimal_context(traps=[])` allows non-trapping results. The sandbox
+  prevents templates from clearing flags or traps.
+- Decimal inputs preserve signed zeros, exponents, NaN payloads and infinities.
+  Context precision is limited to 1–1024 digits, with Emin from −999999 to 0
+  and Emax from 0 to 999999. Input coefficients and integer results are limited
+  to 4096 bits. Fractional powers follow the working precision of
+  [64-bit CPython](https://github.com/python/cpython/blob/3.12/Modules/_decimal/libmpdec/mpdecimal.c#L6271-L6316).
+  Extreme rounding boundaries may still differ. Mixed float arithmetic
+  raises a type error.
+- Templates can pass explicit contexts to methods. Python thread-local
+  context managers and arbitrary writes to context fields are outside the
+  template interface.
+- The Jinja 3.1.6 differential suite includes 143 Decimal cases among 629
+  templates. Both buffered and streaming rendering check exact output or the
+  expected error category.
+
 ## 0.4.0 - 2026-12-26
 
 ### Upgrading from 0.3.0

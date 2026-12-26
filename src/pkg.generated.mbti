@@ -2,6 +2,7 @@
 package "ZSeanYves/moonjinja"
 
 import {
+  "moonbit-community/decimal",
   "moonbitlang/core/bigint",
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
@@ -24,14 +25,28 @@ pub impl Show for JinjaError
 // Types and methods
 type CompiledTemplate
 pub fn[T : @json.ToJson] CompiledTemplate::render(Self, T) -> String raise JinjaError
-pub fn CompiledTemplate::render_json(Self, @json.Json, values? : Map[String, Value]) -> String raise JinjaError
-pub fn CompiledTemplate::render_json_to(Self, @json.Json, (String) -> Unit, values? : Map[String, Value]) -> Unit raise JinjaError
+pub fn CompiledTemplate::render_json(Self, @json.Json, values? : Map[String, Value], decimal_flags? : Array[DecimalSignal]) -> String raise JinjaError
+pub fn CompiledTemplate::render_json_to(Self, @json.Json, (String) -> Unit, values? : Map[String, Value], decimal_flags? : Array[DecimalSignal]) -> Unit raise JinjaError
 pub fn[T : @json.ToJson] CompiledTemplate::render_to(Self, T, (String) -> Unit) -> Unit raise JinjaError
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DecimalSignal {
+  InvalidOperation
+  DivisionByZero
+  Overflow
+  Underflow
+  Subnormal
+  Inexact
+  Rounded
+  Clamped
+  FloatOperation
+}
 
 type Environment
 pub fn Environment::add_context_filter(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Value, String], capture? : Array[String]) -> Unit
 pub fn Environment::add_context_function(Self, String, (ExtensionContext, Array[Value], Map[String, Value]) -> Result[Value, String], capture? : Array[String]) -> Unit
 pub fn Environment::add_context_test(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Bool, String], capture? : Array[String]) -> Unit
+pub fn Environment::add_decimal_globals(Self) -> Unit
 pub fn Environment::add_filter(Self, String, (Value, Array[Value]) -> Result[Value, String]) -> Unit
 pub fn Environment::add_filter_tag(Self, String, String) -> Unit
 pub fn Environment::add_function(Self, String, (Array[Value]) -> Result[Value, String]) -> Unit
@@ -88,6 +103,7 @@ pub fn RenderOptions::jinja() -> Self
 pub fn RenderOptions::with_autoescape(Self, Bool) -> Self
 pub fn RenderOptions::with_cache_capacity(Self, Int32) -> Self
 pub fn RenderOptions::with_compile_limits(Self, Int32, Int32) -> Self
+pub fn RenderOptions::with_decimal_context(Self, precision? : Int32, rounding? : @decimal.Rounding, emin? : Int32, emax? : Int32, clamp? : Bool, traps? : Array[DecimalSignal]) -> Self raise JinjaError
 pub fn RenderOptions::with_features(Self, Bool, Bool, Bool) -> Self
 pub fn RenderOptions::with_keep_trailing_newline(Self, Bool) -> Self
 pub fn RenderOptions::with_limits(Self, Int32, Int32, Int32) -> Self
@@ -121,10 +137,12 @@ pub(all) enum Value {
   ObjectValue(TemplateObject)
 }
 pub fn Value::as_bigint(Self) -> @bigint.BigInt?
+pub fn Value::as_decimal(Self) -> @decimal.Decimal?
 pub fn Value::as_int(Self) -> Int32?
 pub fn Value::as_string(Self) -> String?
 pub fn Value::decimal(String) -> Self raise JinjaError
 pub fn Value::field(Self, String) -> Self?
+pub fn Value::from_decimal(@decimal.Decimal) -> Self raise JinjaError
 pub fn Value::integer(String) -> Self raise JinjaError
 pub fn Value::record(Map[String, Self], methods? : Map[String, String], items? : Self, display? : String) -> Self raise JinjaError
 pub fn Value::to_display_string(Self) -> String

@@ -64,7 +64,7 @@ fn is_truthy(value : Value) -> Bool {
     ObjectValue(Record({ items: Some(v), .. })) => is_truthy(v)
     ObjectValue(Tuple(items, _)) => !items.is_empty()
     ObjectValue(SilentUndefined) => false
-    ObjectValue(Decimal(q)) => q.units != 0N
+    ObjectValue(Decimal(q)) => !q.is_zero()
     ObjectValue(_) => true
     Null | Undefined => false
     BoolValue(flag) => flag
@@ -127,7 +127,7 @@ fn apply_binop(
       if lhs is ListValue(_) {
         ListValue(a + b)
       } else {
-        ObjectValue(Tuple(a + b, false))
+        ObjectValue(Tuple(a + b, Plain))
       }
     }
     (IntValue(n), StrValue(text) | SafeStr(text) as source)
@@ -152,12 +152,12 @@ fn apply_binop(
       if source is ListValue(_) {
         ListValue(repeated)
       } else {
-        ObjectValue(Tuple(repeated, false))
+        ObjectValue(Tuple(repeated, Plain))
       }
     }
     (ObjectValue(Wide(_) | Decimal(_)), _)
     | (_, ObjectValue(Wide(_) | Decimal(_))) =>
-      exact_operation(lhs, operator, rhs)
+      exact_operation(state, lhs, operator, rhs)
     (IntValue(left), IntValue(right)) =>
       match operator {
         Add => integer64(left.to_int64() + right.to_int64())
@@ -188,7 +188,7 @@ fn apply_binop(
               },
             )
           }
-        Pow if right >= 0 => exact_operation(lhs, Pow, rhs)
+        Pow if right >= 0 => exact_operation(state, lhs, Pow, rhs)
         Pow => DoubleValue(@math.pow(left.to_double(), right.to_double()))
         Lt => BoolValue(left < right)
         Le => BoolValue(left <= right)
@@ -252,7 +252,7 @@ fn values_equal(
       values_equal(state, ListValue(a), ListValue(b))
     (ObjectValue(Wide(_) | Decimal(_)), _)
     | (_, ObjectValue(Wide(_) | Decimal(_))) =>
-      compare_exact(left, right) == Some(0)
+      compare_exact(state, left, right, Eq)
     (ObjectValue(a), ObjectValue(b)) => physical_equal(a, b)
     (ListValue(a), ListValue(b)) => {
       if a.length() != b.length() {

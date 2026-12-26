@@ -153,7 +153,10 @@ fn TextBuffer::serialize(
       )
     DoubleValue(n) => self.add(float_text(n))
     ObjectValue(Wide(n)) => self.add(n.to_string())
-    ObjectValue(Decimal(q)) => self.add(q.text())
+    ObjectValue(Decimal(_)) if json =>
+      raise RenderError("TypeError: Decimal is not JSON serializable")
+    ObjectValue(Decimal(q)) if depth > 0 || pretty =>
+      self.add("Decimal('" + q.to_sci_string() + "')")
     StrValue(s) | SafeStr(s) =>
       if json || depth > 0 {
         let markup = !json && v is SafeStr(_)
@@ -167,11 +170,23 @@ fn TextBuffer::serialize(
       } else {
         self.add(s)
       }
-    ObjectValue(Tuple(items, _)) if !json => {
+    ObjectValue(Tuple(items, kind)) if !json => {
+      if kind is DecimalTuple {
+        self.add("DecimalTuple")
+      }
       self.put('(')
       for i, item in items {
         if i > 0 {
           self.add(", ")
+        }
+        if kind is DecimalTuple {
+          self.add(
+            match i {
+              0 => "sign="
+              1 => "digits="
+              _ => "exponent="
+            },
+          )
         }
         self.serialize(item, false, None, depth + 1, pretty~)
       }
@@ -189,7 +204,8 @@ fn TextBuffer::serialize(
         match obj {
           Record(r) => r.display
           Wide(n) => n.to_string()
-          Decimal(q) => q.text()
+          DecimalContext(_) => "<decimal.Context>"
+          Decimal(q) => q.to_sci_string()
           SilentUndefined => ""
           FunctionRef(name) => "<function " + name + ">"
           Method(_, name) => "<method " + name + ">"

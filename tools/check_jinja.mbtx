@@ -86,6 +86,10 @@ fn main {
   check_names(dir, "defaults", "DEFAULT_NAMESPACE", "function", rows)
   let root = @fs.tmpdir(prefix="moonjinja-")
   defer @fs.remove(root, recursive=true)
+  @fs.write_text(
+    root + "/decimal_fixture.py",
+    @fs.read_text("tools/decimal_fixture.py"),
+  )
   for name, entry in files {
     guard !name.contains("/") &&
       !name.contains("\\") &&
@@ -110,6 +114,15 @@ fn main {
     @fs.write_text(root + "/context.json", data.stringify())
     @fs.write_text(root + "/test.j2", source)
     let args = []
+    match row {
+      { "group": String("decimal"), .. } =>
+        args.append(["-e", "decimal_fixture.Decimals"])
+      { "group": String("decimal-compact"), .. } =>
+        args.append(["-e", "decimal_fixture.Compact"])
+      { "group": String("decimal-untrapped"), .. } =>
+        args.append(["-e", "decimal_fixture.Untrapped"])
+      _ => ()
+    }
     if !(row is { "strict": false, .. }) {
       args.push("--strict")
     }

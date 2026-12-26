@@ -112,7 +112,13 @@ fn builtin_groupby(
   let path = attribute_path(args[0])
   for item in items {
     let label = attribute_key(item, path, fallback~)
-    let key = sort_key(label, is_truthy(args[2]), "groupby")
+    let key = sort_key(
+      state,
+      items.length(),
+      label,
+      is_truthy(args[2]),
+      "groupby",
+    )
     if groups.get(key) is Some((_, members)) {
       members.push(item)
     } else {
@@ -127,7 +133,7 @@ fn builtin_groupby(
   ListValue(
     keys.map(key => {
       let (label, members) = groups[key]
-      ObjectValue(Tuple([label, ListValue(members)], true))
+      ObjectValue(Tuple([label, ListValue(members)], Group))
     }),
   )
 }

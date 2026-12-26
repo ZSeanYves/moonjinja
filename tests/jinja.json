@@ -3754,6 +3754,1007 @@
       },
       "autoescape": false,
       "output": "1.0"
+    },
+    {
+      "id": 487,
+      "group": "decimal",
+      "template": "{% set qty=Decimal('1.25') %}{% set price=Decimal('19.99') %}{% set vat=Decimal('0.075') %}{% set subtotal=price*qty %}{{ subtotal }} + {{ (subtotal*vat).quantize(Decimal('.01'),rounding=ROUND_HALF_UP) }} = {{ (subtotal*(1+vat))|round(2) }}",
+      "autoescape": false,
+      "output": "24.9875 + 1.87 = 26.86"
+    },
+    {
+      "id": 488,
+      "group": "decimal",
+      "template": "{% set ns=namespace(total=Decimal('0.00')) %}{% for item in ['12.00','-0.005','0.004'] %}{% set ns.total=ns.total+Decimal(item) %}{% endfor %}{{ ns.total }} {{ ns.total|round(2) }}",
+      "autoescape": false,
+      "output": "11.999 12.00"
+    },
+    {
+      "id": 489,
+      "group": "decimal",
+      "template": "{% set share=Decimal('100')/3 %}{% for i in range(3) %}{{ (share if not loop.last else Decimal('100')-2*(share|round(2)))|round(2) }} {% endfor %}",
+      "autoescape": false,
+      "output": "33.33 33.33 33.34 "
+    },
+    {
+      "id": 490,
+      "group": "decimal",
+      "template": "{% set costs=['0.07','-0.20','102.050']|map('string')|list %}{% for c in costs %}{{ Decimal(c).to_integral_value(rounding=ROUND_FLOOR) }}:{{ Decimal(c).is_signed() }};{% endfor %}",
+      "autoescape": false,
+      "output": "0:False;-1:True;102:False;"
+    },
+    {
+      "id": 491,
+      "group": "decimal",
+      "template": "{{ Decimal('1.00')/3 }}|{{ 2/Decimal('3.0') }}|{{ Decimal('-22')/7 }}|{{ Decimal('1')/Decimal('0.01') }}",
+      "autoescape": false,
+      "output": "0.3333333333333333333333333333|0.6666666666666666666666666667|-3.142857142857142857142857143|1E+2"
+    },
+    {
+      "id": 492,
+      "group": "decimal",
+      "template": "{{ Decimal('1.23456789012345678901234567891')+0 }}|{{ Decimal('9999999999999999999999999999.99') + 1 }}",
+      "autoescape": false,
+      "output": "1.234567890123456789012345679|1.000000000000000000000000000E+28"
+    },
+    {
+      "id": 493,
+      "group": "decimal",
+      "template": "{{ Decimal('  +1_000.300_0 ') }}|{{ Decimal('2.00e-7') }}|{{ Decimal('1.23E+8') }}|{{ Decimal('0E-7') }}|{{ Decimal('-0.000') }}",
+      "autoescape": false,
+      "output": "1000.3000|2.00E-7|1.23E+8|0E-7|-0.000"
+    },
+    {
+      "id": 494,
+      "group": "decimal",
+      "template": "{{ Decimal('-0') + Decimal('-0') }}|{{ -Decimal('0.0') }}|{{ -Decimal('-0.0') }}|{{ +Decimal('-0') }}|{{ Decimal('-0')*2 }}|{{ Decimal('-0')|abs }}",
+      "autoescape": false,
+      "output": "-0|0.0|0.0|0|-0|0"
+    },
+    {
+      "id": 495,
+      "group": "decimal",
+      "template": "{{ Decimal('-5.5')//2 }}|{{ Decimal('-5.5')%2 }}|{{ Decimal('-1')//3 }}|{{ Decimal('-4.00')%2 }}|{{ Decimal('-0')/2 }}",
+      "autoescape": false,
+      "output": "-2|-1.5|-0|-0.00|-0"
+    },
+    {
+      "id": 496,
+      "group": "decimal",
+      "template": "{{ Decimal('2.50')**3 }}|{{ Decimal('2')**-3 }}|{{ 2**Decimal('5') }}|{{ Decimal(4)**Decimal('0.5') }}",
+      "autoescape": false,
+      "output": "15.625000|0.125|32|2.000000000000000000000000000"
+    },
+    {
+      "id": 497,
+      "group": "decimal",
+      "template": "{{ Decimal('2.675')|round(2) }}|{{ Decimal('1234.567')|round(-2) }}|{{ Decimal('-0.004')|round(2) }}|{{ Decimal('4.00')|round }}",
+      "autoescape": false,
+      "output": "2.68|1.2E+3|-0.00|4"
+    },
+    {
+      "id": 498,
+      "group": "decimal",
+      "template": "{{ Decimal('2.675')|round(2,'ceil') }}|{{ Decimal('-2.675')|round(2,'floor') }}|{{ Decimal('2.675')|float }}|{{ Decimal('-2.9')|int }}",
+      "autoescape": false,
+      "output": "2.68|-2.68|2.675|-2"
+    },
+    {
+      "id": 499,
+      "group": "decimal",
+      "template": "{{ Decimal('1.230')|string }}|{{ '%s %r %d %.2f'|format(Decimal('-0'),Decimal('1.20'),Decimal('-3.40'),Decimal('2.675')) }}",
+      "autoescape": false,
+      "output": "1.230|-0 Decimal('1.20') -3 2.67"
+    },
+    {
+      "id": 500,
+      "group": "decimal",
+      "template": "{{ [Decimal('1.20'),Decimal('-0'),Decimal('1.1E+9')] }}|{{ {'amount':Decimal('2.30')}|pprint }}",
+      "autoescape": false,
+      "output": "[Decimal('1.20'), Decimal('-0'), Decimal('1.1E+9')]|{'amount': Decimal('2.30')}"
+    },
+    {
+      "id": 501,
+      "group": "decimal",
+      "template": "{{ [Decimal('1.1'),Decimal('2.2'),Decimal('3.3')]|sum(start=Decimal('0.00')) }}|{{ [Decimal('1.00'),1,1.0,Decimal('1.000')]|unique|list }}",
+      "autoescape": false,
+      "output": "6.60|[Decimal('1.00')]"
+    },
+    {
+      "id": 502,
+      "group": "decimal",
+      "template": "{{ [Decimal('1.10'),Decimal('1.1'),Decimal('-0'),1,0,Decimal('0.2')]|sort }}|{{ [Decimal('1.0'),1,Decimal('1.00')]|max }}",
+      "autoescape": false,
+      "output": "[Decimal('-0'), 0, Decimal('0.2'), 1, Decimal('1.10'), Decimal('1.1')]|1.0"
+    },
+    {
+      "id": 503,
+      "group": "decimal",
+      "template": "{{ Decimal('2') is even }}|{{ Decimal('3.1') is odd }}|{{ Decimal('4.50') is divisibleby(Decimal('1.5')) }}|{{ Decimal('0.50') is number }}",
+      "autoescape": false,
+      "output": "True|False|True|True"
+    },
+    {
+      "id": 504,
+      "group": "decimal",
+      "template": "{{ Decimal('0.1') < 0.1 }}|{{ Decimal('0.1') == 0.1 }}|{{ Decimal('0.5') == 0.5 }}|{{ Decimal('1.0') == true }}|{{ Decimal('1') == '1' }}",
+      "autoescape": false,
+      "output": "True|False|True|True|False"
+    },
+    {
+      "id": 505,
+      "group": "decimal",
+      "template": "{{ Decimal(0.1) }}|{{ Decimal(0.5) }}|{{ Decimal(true) }}|{{ Decimal(Decimal('2.50')) }}|{{ Decimal() }}",
+      "autoescape": false,
+      "output": "0.1000000000000000055511151231257827021181583404541015625|0.5|1|2.50|0"
+    },
+    {
+      "id": 506,
+      "group": "decimal",
+      "template": "{% for x in ['9.995','-0.005','1.225','-1.235','1.2501'] %}{% for r in [ROUND_DOWN,ROUND_UP,ROUND_HALF_EVEN,ROUND_HALF_DOWN,ROUND_HALF_UP,ROUND_CEILING,ROUND_FLOOR,ROUND_05UP] %}{{ Decimal(x).quantize(Decimal('.01'),r) }};{% endfor %}{% endfor %}",
+      "autoescape": false,
+      "output": "9.99;10.00;10.00;9.99;10.00;10.00;9.99;9.99;-0.00;-0.01;-0.00;-0.00;-0.01;-0.00;-0.01;-0.01;1.22;1.23;1.22;1.22;1.23;1.23;1.22;1.22;-1.23;-1.24;-1.24;-1.23;-1.24;-1.23;-1.24;-1.23;1.25;1.26;1.25;1.25;1.25;1.26;1.25;1.26;"
+    },
+    {
+      "id": 507,
+      "group": "decimal",
+      "template": "{{ Decimal('5.9').quantize(2) }}|{{ Decimal('1250').quantize(Decimal('1E+2'),rounding='ROUND_HALF_UP') }}|{{ Decimal('1.20').quantize(exp=Decimal('0.0001')) }}",
+      "autoescape": false,
+      "output": "6|1.3E+3|1.2000"
+    },
+    {
+      "id": 508,
+      "group": "decimal",
+      "template": "{% set a=Decimal('-12.3450') %}{{ a.adjusted() }}|{{ a.normalize() }}|{{ a.to_integral() }}|{{ a.to_integral_exact(ROUND_UP) }}|{{ a.to_integral_value(rounding=ROUND_DOWN) }}",
+      "autoescape": false,
+      "output": "1|-12.345|-12|-13|-12"
+    },
+    {
+      "id": 509,
+      "group": "decimal",
+      "template": "{% set a=Decimal('-1.23E+7') %}{{ a.to_eng_string() }}|{{ a.copy_abs() }}|{{ a.copy_negate() }}|{{ a.copy_sign(Decimal('0')) }}|{{ a.canonical() }}|{{ a.conjugate() }}|{{ a.real }}|{{ a.imag }}|{{ a.radix() }}",
+      "autoescape": false,
+      "output": "-12.3E+6|1.23E+7|1.23E+7|1.23E+7|-1.23E+7|-1.23E+7|-1.23E+7|0|10"
+    },
+    {
+      "id": 510,
+      "group": "decimal",
+      "template": "{% set a=Decimal('0.1250') %}{{ a.as_tuple() }}|{{ a.as_tuple().exponent }}|{{ a.as_tuple().digits|join('') }}|{{ a.as_integer_ratio() }}|{{ Decimal('-5.00').as_integer_ratio() }}",
+      "autoescape": false,
+      "output": "DecimalTuple(sign=0, digits=(1, 2, 5, 0), exponent=-4)|-4|1250|(1, 8)|(-5, 1)"
+    },
+    {
+      "id": 511,
+      "group": "decimal",
+      "template": "{% set a=Decimal('-2.60') %}{{ a.compare(-1) }}|{{ a.compare_signal(-2) }}|{{ a.compare_total(Decimal('-2.6')) }}|{{ a.compare_total_mag(Decimal('2.6')) }}|{{ a.same_quantum(Decimal('1.00')) }}",
+      "autoescape": false,
+      "output": "-1|-1|1|-1|True"
+    },
+    {
+      "id": 512,
+      "group": "decimal",
+      "template": "{% set a=Decimal('-2.60') %}{{ a.max(2) }}|{{ a.min(2) }}|{{ a.max_mag(2) }}|{{ a.min_mag(2) }}|{{ a.scaleb(3) }}",
+      "autoescape": false,
+      "output": "2|-2.60|-2.60|2|-2.60E+3"
+    },
+    {
+      "id": 513,
+      "group": "decimal",
+      "template": "{{ Decimal('2').sqrt() }}|{{ Decimal('1').exp() }}|{{ Decimal('2').ln() }}|{{ Decimal('2').log10() }}|{{ Decimal('0.012').logb() }}",
+      "autoescape": false,
+      "output": "1.414213562373095048801688724|2.718281828459045235360287471|0.6931471805599453094172321215|0.3010299956639811952137388947|-2"
+    },
+    {
+      "id": 514,
+      "group": "decimal",
+      "template": "{{ Decimal('1.1').fma(Decimal('2.5'),Decimal('0.01')) }}|{{ Decimal('4.1').next_plus() }}|{{ Decimal('4.1').next_minus() }}|{{ Decimal('4.1').next_toward(7) }}",
+      "autoescape": false,
+      "output": "2.76|4.100000000000000000000000001|4.099999999999999999999999999|4.100000000000000000000000001"
+    },
+    {
+      "id": 515,
+      "group": "decimal",
+      "template": "{% for n in ['-7.5','-5','5','6','7','7.5','8'] %}{{ Decimal(n).remainder_near(2) }},{% endfor %}",
+      "autoescape": false,
+      "output": "0.5,-1,1,0,-1,-0.5,0,"
+    },
+    {
+      "id": 516,
+      "group": "decimal",
+      "template": "{% set x=Decimal('101') %}{{ x.logical_and(11) }}|{{ x.logical_or(11) }}|{{ x.logical_xor(11) }}|{{ x.logical_invert() }}|{{ x.rotate(-1) }}|{{ x.shift(2) }}",
+      "autoescape": false,
+      "output": "1|111|110|1111111111111111111111111010|1000000000000000000000000010|10100"
+    },
+    {
+      "id": 517,
+      "group": "decimal",
+      "template": "{% for x in ['NaN12','-sNaN5','Inf','-Infinity','1E-1000000','-0.00','-7'] %}{% set n=Decimal(x) %}{{ n }}|{{ n.number_class() }}|{{ n.is_finite() }}|{{ n.is_normal() }}|{{ n.is_subnormal() }}|{{ n.is_canonical() }}|{{ n.is_signed() }}|{{ n.is_zero() }}|{{ n.is_infinite() }}|{{ n.is_nan() }}|{{ n.is_qnan() }}|{{ n.is_snan() }};{% endfor %}",
+      "autoescape": false,
+      "output": "NaN12|NaN|False|False|False|True|False|False|False|True|True|False;-sNaN5|sNaN|False|False|False|True|True|False|False|True|False|True;Infinity|+Infinity|False|False|False|True|False|False|True|False|False|False;-Infinity|-Infinity|False|False|False|True|True|False|True|False|False|False;1E-1000000|+Subnormal|True|False|True|True|False|False|False|False|False|False;-0.00|-Zero|True|False|False|True|True|True|False|False|False|False;-7|-Normal|True|True|False|True|True|False|False|False|False|False;"
+    },
+    {
+      "id": 518,
+      "group": "decimal",
+      "template": "{{ Decimal('NaN') == Decimal('NaN') }}|{{ Decimal('NaN') != 1 }}|{{ Decimal('Infinity') > 3 }}|{{ Decimal('NaN12')+1 }}|{{ Decimal('1')/Decimal('Infinity') }}",
+      "autoescape": false,
+      "output": "False|True|True|NaN12|0E-1000026"
+    },
+    {
+      "id": 519,
+      "group": "decimal",
+      "template": "{{ Decimal('-0.0')|float }}|{{ Decimal('NaN')|float }}|{{ Decimal('-Infinity')|float }}|{{ Decimal('NaN')|int(42) }}",
+      "autoescape": false,
+      "output": "-0.0|nan|-inf|42"
+    },
+    {
+      "id": 520,
+      "group": "decimal",
+      "template": "{{ Decimal('0E+2').as_tuple() }}|{{ Decimal('-NaN34').as_tuple() }}|{{ Decimal('Infinity').as_tuple() }}|{{ Decimal('sNaN').as_tuple() }}",
+      "autoescape": false,
+      "output": "DecimalTuple(sign=0, digits=(0,), exponent=2)|DecimalTuple(sign=1, digits=(3, 4), exponent='n')|DecimalTuple(sign=0, digits=(0,), exponent='F')|DecimalTuple(sign=0, digits=(), exponent='N')"
+    },
+    {
+      "id": 521,
+      "group": "decimal",
+      "template": "{{ Decimal('1') / 0 }}",
+      "autoescape": false,
+      "error": "DivisionByZero"
+    },
+    {
+      "id": 522,
+      "group": "decimal",
+      "template": "{{ Decimal('0') / 0 }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 523,
+      "group": "decimal",
+      "template": "{{ Decimal('1') // 0 }}",
+      "autoescape": false,
+      "error": "DivisionByZero"
+    },
+    {
+      "id": 524,
+      "group": "decimal",
+      "template": "{{ Decimal('1') % 0 }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 525,
+      "group": "decimal",
+      "template": "{{ Decimal('sNaN') + 1 }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 526,
+      "group": "decimal",
+      "template": "{{ Decimal('sNaN') == Decimal('1') }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 527,
+      "group": "decimal",
+      "template": "{{ Decimal('NaN') < 0 }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 528,
+      "group": "decimal",
+      "template": "{{ Decimal('NaN').compare_signal(1) }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 529,
+      "group": "decimal",
+      "template": "{{ Decimal('-1').sqrt() }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 530,
+      "group": "decimal",
+      "template": "{{ Decimal('0').logb() }}",
+      "autoescape": false,
+      "error": "DivisionByZero"
+    },
+    {
+      "id": 531,
+      "group": "decimal",
+      "template": "{{ Decimal('0')**0 }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 532,
+      "group": "decimal",
+      "template": "{{ Decimal('Infinity') - Decimal('Infinity') }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 533,
+      "group": "decimal",
+      "template": "{{ Decimal('1') + 0.25 }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 534,
+      "group": "decimal",
+      "template": "{{ Decimal('1') / 0.25 }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 535,
+      "group": "decimal",
+      "template": "{{ Decimal('1') | tojson }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 536,
+      "group": "decimal",
+      "template": "{{ Decimal('1') | round(-1, 'floor') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 537,
+      "group": "decimal",
+      "template": "{{ Decimal('1').quantize(Decimal('1E-29')) }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 538,
+      "group": "decimal",
+      "template": "{{ Decimal('1').quantize(Decimal('1'),rounding='ROUND_TYPO') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 539,
+      "group": "decimal",
+      "template": "{{ Decimal('1').quantize(Decimal('1'),roundin='ROUND_UP') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 540,
+      "group": "decimal",
+      "template": "{{ Decimal('1').quantize() }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 541,
+      "group": "decimal",
+      "template": "{{ Decimal('1').sqrt(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 542,
+      "group": "decimal",
+      "template": "{{ Decimal('bogus') }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 543,
+      "group": "decimal",
+      "template": "{{ Decimal('NaN').as_integer_ratio() }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 544,
+      "group": "decimal",
+      "template": "{{ Decimal('Infinity').as_integer_ratio() }}",
+      "autoescape": false,
+      "error": "OverflowError"
+    },
+    {
+      "id": 545,
+      "group": "decimal",
+      "template": "{{ Decimal('Infinity')|int }}",
+      "autoescape": false,
+      "error": "OverflowError"
+    },
+    {
+      "id": 546,
+      "group": "decimal",
+      "template": "{{ [Decimal('NaN'),1]|sort }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 547,
+      "group": "decimal-compact",
+      "template": "{{ getcontext().prec }}|{{ getcontext().rounding }}|{{ getcontext().Emin }}|{{ getcontext().Emax }}|{{ getcontext().clamp }}",
+      "autoescape": false,
+      "output": "4|ROUND_HALF_UP|-5|5|0"
+    },
+    {
+      "id": 548,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('2')/3 }}|{{ Decimal('2.3455') + 0 }}|{{ Decimal('7.87654')|abs }}|{{ +Decimal('1.0005') }}|{{ -Decimal('1.0005') }}",
+      "autoescape": false,
+      "output": "0.6667|2.346|7.877|1.001|-1.001"
+    },
+    {
+      "id": 549,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1.234').fma(Decimal('5.678'),Decimal('-7.006')) }}|{{ Decimal('1.234')*Decimal('5.678')-Decimal('7.006') }}",
+      "autoescape": false,
+      "output": "0.000652|0.001"
+    },
+    {
+      "id": 550,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1.234').next_plus() }}|{{ Decimal('1.234').next_minus() }}|{{ Decimal('0').next_plus() }}|{{ Decimal('0').next_minus() }}",
+      "autoescape": false,
+      "output": "1.235|1.233|1E-8|-1E-8"
+    },
+    {
+      "id": 551,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1.2345').sqrt() }}|{{ Decimal('2').ln() }}|{{ Decimal('2').exp() }}|{{ Decimal('2').log10() }}",
+      "autoescape": false,
+      "output": "1.111|0.6931|7.389|0.3010"
+    },
+    {
+      "id": 552,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1.2E-6').is_subnormal() }}|{{ Decimal('1E-6').number_class() }}|{{ Decimal('1E-5').is_normal() }}|{{ Decimal('1E-6')/3 }}",
+      "autoescape": false,
+      "output": "True|+Subnormal|True|3.3E-7"
+    },
+    {
+      "id": 553,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1.23').quantize(Decimal('0.001')) }}|{{ Decimal('1.25').quantize(Decimal('0.1')) }}|{{ Decimal('1.25').quantize(Decimal('0.1'),ROUND_HALF_EVEN) }}",
+      "autoescape": false,
+      "output": "1.230|1.3|1.2"
+    },
+    {
+      "id": 554,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1E+5') * 10 }}",
+      "autoescape": false,
+      "error": "Overflow"
+    },
+    {
+      "id": 555,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('99999') // 1 }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 556,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('1000.0').quantize(Decimal('0.01')) }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 557,
+      "group": "decimal-untrapped",
+      "template": "{{ Decimal('1.0') / 0 }}|{{ Decimal('-1')/0 }}|{{ Decimal('0') / 0 }}|{{ Decimal('1')%0 }}|{{ Decimal('1e5')*10 }}",
+      "autoescape": false,
+      "output": "Infinity|-Infinity|NaN|NaN|Infinity"
+    },
+    {
+      "id": 558,
+      "group": "decimal-untrapped",
+      "template": "{{ Decimal('sNaN12') + 1 }}|{{ Decimal('sNaN') == 2 }}|{{ Decimal('NaN') < 0 }}|{{ Decimal('-1').sqrt() }}|{{ Decimal('0').logb() }}",
+      "autoescape": false,
+      "output": "NaN12|False|False|NaN|-Infinity"
+    },
+    {
+      "id": 559,
+      "group": "decimal-untrapped",
+      "template": "{{ Decimal('0')**0 }}|{{ Decimal('1.0').quantize(Decimal('.00001')) }}|{{ Decimal('1e-8')/2 }}|{{ Decimal('1e-9')/2 }}",
+      "autoescape": false,
+      "output": "NaN|NaN|0E-8|0E-8"
+    },
+    {
+      "id": 560,
+      "group": "decimal-untrapped",
+      "template": "{{ Decimal('bad') }}|{{ Decimal('1E-7')*Decimal('-0.001') }}|{{ Decimal('0').next_toward(1) }}",
+      "autoescape": false,
+      "output": "NaN|-0E-8|1E-8"
+    },
+    {
+      "id": 561,
+      "group": "decimal",
+      "template": "{{ Decimal('١٢.４５６') }}|{{ Decimal('𝟙𝟚.𝟛') }}|{{ Decimal((1,(1,2,0),-2)) }}|{{ Decimal([0,[1,2,3],4]) }}|{{ Decimal(Decimal('-0E+2').as_tuple()) }}",
+      "autoescape": false,
+      "output": "12.456|12.3|-1.20|1.23E+6|-0E+2"
+    },
+    {
+      "id": 562,
+      "group": "decimal",
+      "template": "{{ Decimal((0,(3,),'n')) }}|{{ Decimal((1,(),'N')) }}|{{ Decimal((1,(0,),'F')) }}|{{ Decimal((1,(),-2)) }}",
+      "autoescape": false,
+      "output": "NaN3|-sNaN|-Infinity|-0.00"
+    },
+    {
+      "id": 563,
+      "group": "decimal",
+      "template": "{{ Decimal.from_float(0.1) }}|{{ Decimal.from_float(2) }}|{{ Decimal(0).from_float(0.25) }}|{{ getcontext().flags[FloatOperation] }}",
+      "autoescape": false,
+      "output": "0.1000000000000000055511151231257827021181583404541015625|2|0.25|False"
+    },
+    {
+      "id": 564,
+      "group": "decimal",
+      "template": "{{ Decimal(0.1) }}|{{ getcontext().flags[FloatOperation] }}|{{ getcontext().traps[InvalidOperation] }}|{{ getcontext().traps[Inexact] }}",
+      "autoescape": false,
+      "output": "0.1000000000000000055511151231257827021181583404541015625|True|True|False"
+    },
+    {
+      "id": 565,
+      "group": "decimal",
+      "template": "{% set c=getcontext() %}{{ c.flags[Inexact] }}|{{ Decimal('1')/7 }}|{{ c.flags[Inexact] }}|{{ c.flags[Rounded] }}{% do c.clear_flags() %}|{{ c.flags[Inexact] }}",
+      "autoescape": false,
+      "output": "False|0.1428571428571428571428571429|True|True|False"
+    },
+    {
+      "id": 566,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,rounding=ROUND_UP) %}{{ c.create_decimal('1.234') }}|{{ c.create_decimal_from_float(0.1) }}|{{ Decimal('1.211').quantize(Decimal('.1'),context=c) }}|{{ c.flags[Inexact] }}|{{ getcontext().flags[Inexact] }}",
+      "autoescape": false,
+      "output": "1.24|0.101|1.3|True|False"
+    },
+    {
+      "id": 567,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,Emax=5,Emin=-5,clamp=1,capitals=0) %}{{ c.Etiny() }}|{{ c.Etop() }}|{{ c.create_decimal('1e5') }}|{{ c.clamp }}|{{ c.flags[Clamped] }}|{{ c.to_sci_string(Decimal('1.23E+9')) }}|{{ c.to_eng_string(Decimal('1.23E+9')) }}",
+      "autoescape": false,
+      "output": "-7|3|1.00E+5|1|True|1.23e+9|1.23e+9"
+    },
+    {
+      "id": 568,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,traps=[]) %}{{ c.divide(1,0) }}|{{ c.flags[DivisionByZero] }}|{{ c.divide(0,0) }}|{{ c.flags[InvalidOperation] }}|{{ c.traps[Overflow] }}",
+      "autoescape": false,
+      "output": "Infinity|True|NaN|True|False"
+    },
+    {
+      "id": 569,
+      "group": "decimal",
+      "template": "{% set c=getcontext().copy() %}{% do c.clear_traps() %}{{ c.divide(1,0) }}|{{ c.traps[DivisionByZero] }}|{{ getcontext().traps[DivisionByZero] }}|{{ c.flags[DivisionByZero] }}|{{ getcontext().flags[DivisionByZero] }}",
+      "autoescape": false,
+      "output": "Infinity|False|True|True|False"
+    },
+    {
+      "id": 570,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4) %}{% set v=Decimal('-4.5600') %}{{ c.abs(v) }}|{{ c.plus(v) }}|{{ c.minus(v) }}|{{ c.copy_decimal(v) }}|{{ c.copy_sign(v,1) }}|{{ c.radix() }}|{{ c.quantize(v,Decimal('0.1')) }}",
+      "autoescape": false,
+      "output": "4.560|-4.560|4.560|-4.5600|4.5600|10|-4.6"
+    },
+    {
+      "id": 571,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4) %}{% set v=Decimal('7.235') %}{{ c.add(v,1) }}|{{ c.subtract(1,v) }}|{{ c.multiply(v,2) }}|{{ c.divide(v,3) }}|{{ c.divide_int(v,2) }}|{{ c.remainder(v,2) }}|{{ c.divmod(v,2) }}|{{ c.power(v,3) }}",
+      "autoescape": false,
+      "output": "8.235|-6.235|14.47|2.412|3|1.235|(Decimal('3'), Decimal('1.235'))|378.7"
+    },
+    {
+      "id": 572,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4) %}{{ c.sqrt(2) }}|{{ c.fma(Decimal('1.234'),Decimal('5.678'),Decimal('-7.006')) }}|{{ c.max(1,22) }}|{{ c.is_signed(-1) }}|{{ c.to_integral(Decimal('2.5')) }}|{{ c.compare(2,3) }}|{{ c.create_decimal() }}",
+      "autoescape": false,
+      "output": "1.414|0.000652|22|True|2|-1|0"
+    },
+    {
+      "id": 573,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4,traps=[Inexact]) %}{{ c.divide(1,3) }}",
+      "autoescape": false,
+      "error": "Inexact"
+    },
+    {
+      "id": 574,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4,flags=[Rounded]) %}{{ c.flags[Rounded] }}|{{ c.flags[Inexact] }}|{{ c.create_decimal('1.2300') }}|{{ c.flags[Rounded] }}|{{ c.flags[Inexact] }}",
+      "autoescape": false,
+      "output": "True|False|1.230|True|False"
+    },
+    {
+      "id": 575,
+      "group": "decimal",
+      "template": "{{ Decimal((2,(1,2),0)) }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 576,
+      "group": "decimal",
+      "template": "{{ Decimal((1,(11,),0)) }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 577,
+      "group": "decimal",
+      "template": "{{ Decimal((1,(1,),'x')) }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 578,
+      "group": "decimal",
+      "template": "{{ Decimal.from_float('1') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 579,
+      "group": "decimal",
+      "template": "{{ Decimal.from_float(Decimal('1')) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 580,
+      "group": "decimal",
+      "template": "{{ Decimal('2.00').quantize('0.1') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 581,
+      "group": "decimal",
+      "template": "{{ Decimal('1').quantize(Decimal('0.1'), ROUND_UP, rounding=ROUND_HALF_EVEN) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 582,
+      "group": "decimal",
+      "template": "{{ Decimal('1').compare(Decimal('1.0'), typo=1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 583,
+      "group": "decimal",
+      "template": "{{ Decimal('1').compare(1.0) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 584,
+      "group": "decimal",
+      "template": "{{ Context(prec=4).create_decimal(' 1.23 ') }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 585,
+      "group": "decimal",
+      "template": "{{ Context(prec=4).sqrt(1,2) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 586,
+      "group": "decimal",
+      "template": "{{ getcontext().add(1, y=2) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 587,
+      "group": "decimal",
+      "template": "{{ Decimal('1')**Decimal('1.1') }}|{{ Decimal('2')**Decimal('0.5') }}|{{ Decimal('32')**Decimal('0.2') }}|{{ Decimal('0.04')**Decimal('-0.5') }}",
+      "autoescape": false,
+      "output": "1.000000000000000000000000000|1.414213562373095048801688724|2.000000000000000000000000000|5.000000000000000000000000000"
+    },
+    {
+      "id": 588,
+      "group": "decimal-compact",
+      "template": "{{ Decimal('99999')%Decimal('Infinity') }}|{{ Decimal('-11.567').remainder_near(Decimal('-Infinity')) }}|{{ Decimal(1)**Decimal('0.5') }}",
+      "autoescape": false,
+      "output": "1.000E+5|-11.57|1.000"
+    },
+    {
+      "id": 589,
+      "group": "decimal-untrapped",
+      "template": "{% set c=getcontext() %}{{ Decimal('9.999E+5')*10 }}|{{ c.flags[Overflow] }}|{{ c.flags[Inexact] }}|{{ c.flags[Rounded] }}|{{ c.flags[Underflow] }}",
+      "autoescape": false,
+      "output": "Infinity|True|True|True|False"
+    },
+    {
+      "id": 590,
+      "group": "decimal-untrapped",
+      "template": "{% set c=getcontext() %}{{ Decimal('1E-8')/3 }}|{{ c.flags[Underflow] }}|{{ c.flags[Subnormal] }}|{{ c.flags[Clamped] }}|{{ c.flags[Rounded] }}|{{ c.flags[Inexact] }}",
+      "autoescape": false,
+      "output": "0E-8|True|True|True|True|True"
+    },
+    {
+      "id": 591,
+      "group": "decimal",
+      "template": "{{ Decimal('1.0').imag is integer }}|{{ Decimal('1.0').real is number }}|{{ Decimal('1').radix() is integer }}|{{ Decimal('1').to_eng_string() }}",
+      "autoescape": false,
+      "output": "False|True|False|1"
+    },
+    {
+      "id": 592,
+      "group": "decimal",
+      "template": "{% set n=Decimal('NaN') %}{{ [n,n,Decimal('NaN')]|unique|list }}|{{ [n]|sort }}|{{ [n]|min }}|{{ [n]|max }}",
+      "autoescape": false,
+      "output": "[Decimal('NaN'), Decimal('NaN')]|[Decimal('NaN')]|NaN|NaN"
+    },
+    {
+      "id": 593,
+      "group": "decimal",
+      "template": "{{ [Decimal('sNaN')]|unique|list }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 594,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,traps=[]) %}{{ c.power(2,5,7) }}|{{ c.power(-2,3,-5) }}|{{ c.power(-2,3,4) }}|{{ c.power(0,0,5) }}|{{ c.power(1,0,1) }}|{{ c.power(1,-1,2) }}",
+      "autoescape": false,
+      "output": "4|-3|-0|NaN|0|NaN"
+    },
+    {
+      "id": 595,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,traps=[]) %}{{ c.power(2,3,1000) }}|{{ c.power(1,1,0) }}|{{ c.power(Decimal('0.1'),1,4) }}|{{ c.power(a=Decimal('3.0'),b=5,modulo=7) }}",
+      "autoescape": false,
+      "output": "NaN|NaN|NaN|5"
+    },
+    {
+      "id": 596,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,traps=[]) %}{{ c.divmod(1,0) }} {{ c.divmod(0,0) }} {{ c.divmod(Decimal('NaN'),2) }} {{ c.divmod(Decimal('Inf'),1) }}",
+      "autoescape": false,
+      "output": "(Decimal('Infinity'), Decimal('NaN')) (Decimal('NaN'), Decimal('NaN')) (Decimal('NaN'), Decimal('NaN')) (Decimal('Infinity'), Decimal('NaN'))"
+    },
+    {
+      "id": 597,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,rounding=ROUND_DOWN) %}{{ Decimal('1.245').quantize(Decimal('.01'),context=c) }}|{{ Decimal('-1.23').to_integral(context=c) }}|{{ c.create_decimal('-0.000') }}",
+      "autoescape": false,
+      "output": "1.24|-1|-0.000"
+    },
+    {
+      "id": 598,
+      "group": "decimal",
+      "template": "{{ Decimal('0.1').as_integer_ratio() }}|{{ Decimal('-0').as_integer_ratio() }}|{{ Decimal('2E+2').as_integer_ratio() }}",
+      "autoescape": false,
+      "output": "(1, 10)|(0, 1)|(200, 1)"
+    },
+    {
+      "id": 599,
+      "group": "decimal",
+      "template": "{{ Decimal('1').compare(1,context=getcontext()) }}|{{ Decimal('1').fma(other=2,third=3,context=getcontext()) }}|{{ Decimal('1').compare_total_mag(other=-1) }}",
+      "autoescape": false,
+      "output": "0|5|0"
+    },
+    {
+      "id": 600,
+      "group": "decimal",
+      "template": "{{ Decimal('1.25').quantize(exp=Decimal('0.1'),rounding=none,context=none) }}|{{ Decimal('2.5').to_integral_exact(rounding=ROUND_05UP) }}",
+      "autoescape": false,
+      "output": "1.2|2"
+    },
+    {
+      "id": 601,
+      "group": "decimal",
+      "template": "{{ Decimal('1.25').quantize(Decimal('0.1'),context=3) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 602,
+      "group": "decimal",
+      "template": "{{ Decimal('NaN')|round(2) }}|{{ Decimal('2')|round(0,'ceil') }}|{{ Decimal('5.50')|round(0,'floor') }}",
+      "autoescape": false,
+      "output": "NaN|2.0|5.0"
+    },
+    {
+      "id": 603,
+      "group": "decimal",
+      "template": "{{ Decimal('2.5000')|round(2) }}|{{ Decimal('-0E-9').to_eng_string() }}|{{ Decimal('-0.01')|round(0) }}",
+      "autoescape": false,
+      "output": "2.50|-0E-9|-0"
+    },
+    {
+      "id": 604,
+      "group": "decimal",
+      "template": "{{ Decimal('9999999999999999999999999999.45')|round(2) }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 605,
+      "group": "decimal",
+      "template": "{{ Decimal('١٠.٥')|int }}|{{ Decimal('0E-1000000').is_zero() }}|{{ Decimal('1E-1000000').is_subnormal() }}",
+      "autoescape": false,
+      "output": "10|True|True"
+    },
+    {
+      "id": 606,
+      "group": "decimal",
+      "template": "{% set price=Decimal('17.250') %}{% set tax=Context(prec=8,rounding=ROUND_HALF_UP) %}{% macro line(q) %}{{ tax.quantize(tax.multiply(price,q),Decimal('0.01')) }}{% endmacro %}{% for q in [1,2,3] %}{{ line(q) }};{% endfor %}",
+      "autoescape": false,
+      "output": "17.25;34.50;51.75;"
+    },
+    {
+      "id": 607,
+      "group": "decimal-untrapped",
+      "template": "{{ [Decimal('NaN'),1]|sort }}|{{ getcontext().flags[InvalidOperation] }}",
+      "autoescape": false,
+      "output": "[Decimal('NaN'), 1]|True"
+    },
+    {
+      "id": 608,
+      "group": "decimal-untrapped",
+      "template": "{{ getcontext().divide(1,0) }}|{{ getcontext().flags[DivisionByZero] }}|{{ getcontext().traps[DivisionByZero] }}",
+      "autoescape": false,
+      "output": "Infinity|True|False"
+    },
+    {
+      "id": 609,
+      "group": "decimal",
+      "template": "{% set t=Decimal('-12.30').as_tuple() %}{{ t == (1,(1,2,3,0),-2) }}|{{ t == Decimal('-12.30').as_tuple() }}|{{ t[1:] }}|{{ t|tojson }}|{{ t.index(t.digits) }}",
+      "autoescape": false,
+      "output": "True|True|((1, 2, 3, 0), -2)|[1, [1, 2, 3, 0], -2]|1"
+    },
+    {
+      "id": 610,
+      "group": "decimal",
+      "template": "{{ Decimal((true, (true, false), true)) }}|{{ Decimal((0,(),0)) }}|{{ Decimal((1,(1,2),'F')).as_tuple() }}",
+      "autoescape": false,
+      "output": "-1.0E+2|0|DecimalTuple(sign=1, digits=(0,), exponent='F')"
+    },
+    {
+      "id": 611,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=none, Emin=none, Emax=none, clamp=true, capitals=false) %}{{ c.prec }}|{{ c.Emin }}|{{ c.Emax }}|{{ c.clamp }}|{{ c.capitals }}|{{ c.to_sci_string(Decimal('1E+30')) }}",
+      "autoescape": false,
+      "output": "28|-999999|999999|1|0|1e+30"
+    },
+    {
+      "id": 612,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,clamp=1,traps=[]) %}{{ c.create_decimal('NaN0012') }}|{{ c.create_decimal('sNaN34') }}|{{ c.create_decimal('-NaN123') }}|{{ c.flags[InvalidOperation] }}|{{ c.plus(Decimal('-NaN123')) }}",
+      "autoescape": false,
+      "output": "NaN12|sNaN34|NaN|True|-NaN23"
+    },
+    {
+      "id": 613,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=3,traps=[]) %}{{ c.divmod(1,0) }}|{{ c.flags[InvalidOperation] }}|{{ c.flags[DivisionByZero] }}",
+      "autoescape": false,
+      "output": "(Decimal('Infinity'), Decimal('NaN'))|True|True"
+    },
+    {
+      "id": 614,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=2,rounding=ROUND_UP) %}{{ c.is_canonical(Decimal('3')) }}|{{ c.canonical(Decimal('sNaN')) }}|{{ c.to_integral_value(Decimal('2.1')) }}|{{ c.to_integral(Decimal('2.1')) }}",
+      "autoescape": false,
+      "output": "True|sNaN|3|3"
+    },
+    {
+      "id": 615,
+      "group": "decimal",
+      "template": "{{ Context(prec=3).create_decimal(Decimal('NaN1234')) }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 616,
+      "group": "decimal",
+      "template": "{{ Context(prec=3).create_decimal('sNaN1234') }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 617,
+      "group": "decimal",
+      "template": "{{ Context(prec=3).divmod(1,0) }}",
+      "autoescape": false,
+      "error": "InvalidOperation"
+    },
+    {
+      "id": 618,
+      "group": "decimal",
+      "template": "{{ Context().canonical(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 619,
+      "group": "decimal",
+      "template": "{{ Context().is_canonical(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 620,
+      "group": "decimal",
+      "template": "{{ Context(prec=0).prec }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 621,
+      "group": "decimal",
+      "template": "{{ Context(Emin=1).Emin }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 622,
+      "group": "decimal",
+      "template": "{{ Context(Emax=-1).Emax }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 623,
+      "group": "decimal",
+      "template": "{{ Context(capitals=2).capitals }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 624,
+      "group": "decimal",
+      "template": "{{ Context(clamp=-1).clamp }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 625,
+      "group": "decimal",
+      "template": "{% for mode in [ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_HALF_DOWN, ROUND_UP, ROUND_DOWN, ROUND_FLOOR, ROUND_CEILING, ROUND_05UP] %}{% set c=Context(prec=4,rounding=mode) %}{{ c.power(Decimal('0.25'),Decimal('0.5')) }}|{{ c.power(Decimal('0.0625'),Decimal('1.5')) }}|{{ c.power(16,Decimal('0.5')) }}|{{ c.flags[Inexact] }} {% endfor %}",
+      "autoescape": false,
+      "output": "0.5000|0.01562|4.000|True 0.5000|0.01562|4.000|True 0.5000|0.01562|4.000|True 0.5001|0.01563|4.000|True 0.5000|0.01562|3.999|True 0.5000|0.01562|3.999|True 0.5001|0.01563|4.000|True 0.5001|0.01562|3.999|True "
+    },
+    {
+      "id": 626,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4,Emin=-5,Emax=5,rounding=ROUND_UP,traps=[]) %}{{ c.power(Decimal('5e-9'),2) }}|{{ c.flags[Underflow] }}|{{ c.flags[Clamped] }}|{{ c.power(Decimal('5e-5'),2) }}|{{ c.power(Decimal('-5e-9'),3) }}",
+      "autoescape": false,
+      "output": "0E-8|True|True|1E-8|-0E-8"
+    },
+    {
+      "id": 627,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4) %}{% set n=Decimal('-NaN12345') %}{{ c.sqrt(n) }}|{{ c.to_integral_exact(n) }}|{{ c.to_integral_value(n) }}|{{ c.copy_decimal(n) }}",
+      "autoescape": false,
+      "output": "-NaN2345|-NaN2345|-NaN2345|-NaN12345"
+    },
+    {
+      "id": 628,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4,traps=[]) %}{% set n=Decimal('1E+999999') %}{{ c.power(2,n) }}|{{ c.power(-1,n) }}|{{ c.power(Decimal('0.9'),n) }}|{{ c.power(Decimal('2'),-n) }}|{{ c.power(3,Decimal('0E+999999')) }}",
+      "autoescape": false,
+      "output": "Infinity|1|0E-1000002|0E-1000002|1"
+    },
+    {
+      "id": 629,
+      "group": "decimal",
+      "template": "{% set c=Context(prec=4,rounding=ROUND_UP) %}{{ c.power(Decimal('0.06250000'),Decimal('1.5')) }}|{{ c.power(Decimal('16.000000'),Decimal('0.5')) }}",
+      "autoescape": false,
+      "output": "0.01563|4.000"
     }
   ]
 }

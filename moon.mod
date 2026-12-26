@@ -1,6 +1,6 @@
 name = "ZSeanYves/moonjinja"
 
-version = "0.4.0"
+version = "0.5.0"
 
 readme = "README.md"
 
@@ -17,4 +17,5 @@ source = "src"
 import {
   "moonbit-community/ucd@0.5.2",
   "Arcelyth/html_escape@0.3.6",
+  "moonbit-community/decimal@0.1.0",
 }
