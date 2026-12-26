@@ -12,7 +12,7 @@ pub fn Value::as_string(self : Value) -> String? {
 }
 
 ///|
-pub fn Value::as_int(self : Value) -> Int? {
+pub fn Value::as_int(self : Value) -> Int32? {
   match self {
     IntValue(value) => Some(value)
     _ => None
@@ -20,70 +20,82 @@ pub fn Value::as_int(self : Value) -> Int? {
 }
 
 ///|
-fn first_arg(args : Array[Value], fallback : Value) -> Value {
-  match args {
-    [value, ..] => value
-    [] => fallback
+fn change_case(text : String, upper : Bool) -> String {
+  if text.iter().all(c => c.is_ascii()) {
+    return if upper { text.to_upper() } else { text.to_lower() }
   }
+  let out = StringBuilder()
+  for c in text {
+    out.write_string(
+      if upper {
+        @ucd.to_uppercase(c)
+      } else {
+        @ucd.to_lowercase(c)
+      },
+    )
+  }
+  out.to_string()
 }
 
 ///|
-fn builtin_upper(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_upper(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
-    StrValue(text) => StrValue(text.to_upper())
-    SafeStr(text) => SafeStr(text.to_upper())
+    StrValue(text) => StrValue(change_case(text, true))
+    SafeStr(text) => SafeStr(change_case(text, true))
     _ => raise RenderError("upper expects a string")
   }
 }
 
 ///|
-fn builtin_lower(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_lower(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
-    StrValue(text) => StrValue(text.to_lower())
-    SafeStr(text) => SafeStr(text.to_lower())
+    StrValue(text) => StrValue(change_case(text, false))
+    SafeStr(text) => SafeStr(change_case(text, false))
     _ => raise RenderError("lower expects a string")
   }
 }
 
 ///|
-fn builtin_trim(value : Value, _args : Array[Value]) -> Value raise Error {
-  match value {
-    StrValue(text) => StrValue(trim_ws(text))
-    SafeStr(text) => SafeStr(trim_ws(text))
-    _ => raise RenderError("trim expects a string")
+fn builtin_trim(value : Value, args : Array[Value]) -> Value raise JinjaError {
+  guard value.as_string() is Some(text) else {
+    raise RenderError("trim expects a string")
+  }
+  let result = match args[0] {
+    Null => trim_ws(text)
+    StrValue(chars) | SafeStr(chars) => text.trim(chars~).to_owned()
+    _ => raise RenderError("trim expects a string for chars")
+  }
+  if value is SafeStr(_) {
+    SafeStr(result)
+  } else {
+    StrValue(result)
   }
 }
 
 ///|
-fn builtin_split(value : Value, args : Array[Value]) -> Value raise Error {
-  let separator = first_arg(args, StrValue(",")).to_display_string()
-  match value {
-    StrValue(text) | SafeStr(text) =>
-      ListValue(
-        text.split(separator).map(part => StrValue(part.to_owned())).to_array(),
-      )
-    _ => raise RenderError("split expects a string")
+fn builtin_split(
+  state : EngineState,
+  value : Value,
+  args : Array[Value],
+) -> Value raise JinjaError {
+  guard value.as_string() is Some(text) &&
+    args[0].as_string() is Some(separator) &&
+    !separator.is_empty() else {
+    raise RenderError("split expects a string and a non-empty separator")
   }
+  let result = []
+  for part in text.split(separator) {
+    state.consume(1)
+    result.push(Value::StrValue(part.to_owned()))
+  }
+  ListValue(result)
 }
 
 ///|
-fn builtin_safe(value : Value, _args : Array[Value]) -> Value {
-  match value {
-    SafeStr(text) => SafeStr(text)
-    _ => SafeStr(value.to_display_string())
-  }
-}
-
-///|
-fn builtin_escape(value : Value, _args : Array[Value]) -> Value {
-  match value {
-    SafeStr(text) => SafeStr(text)
-    _ => SafeStr(escape_html(value.to_display_string()))
-  }
-}
-
-///|
-fn builtin_length(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_length(
+  value : Value,
+  _args : Array[Value],
+) -> Value raise JinjaError {
   match value {
     StrValue(text) | SafeStr(text) => IntValue(text.char_length())
     ListValue(items) => IntValue(items.length())
@@ -94,19 +106,18 @@ fn builtin_length(value : Value, _args : Array[Value]) -> Value raise Error {
 
 ///|
 fn builtin_default(value : Value, args : Array[Value]) -> Value {
-  let use_boolean = match args {
-    [_, BoolValue(flag), ..] => flag
-    _ => false
-  }
-  match value {
-    Undefined => first_arg(args, StrValue(""))
-    _ if use_boolean && !is_truthy(value) => first_arg(args, StrValue(""))
-    _ => value
+  if value is Undefined || (is_truthy(args[1]) && !is_truthy(value)) {
+    args[0]
+  } else {
+    value
   }
 }
 
 ///|
-fn builtin_capitalize(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_capitalize(
+  value : Value,
+  _args : Array[Value],
+) -> Value raise JinjaError {
   guard value.as_string() is Some(text) else {
     raise RenderError("capitalize expects a string")
   }
@@ -115,13 +126,13 @@ fn builtin_capitalize(value : Value, _args : Array[Value]) -> Value raise Error 
     return StrValue("")
   }
   StrValue(
-    chars[0].to_string().to_upper() +
-    String::from_array(chars[1:].to_owned()).to_lower(),
+    @ucd.to_titlecase(chars[0]) +
+    change_case(String::from_array(chars[1:].to_owned()), false),
   )
 }
 
 ///|
-fn builtin_title(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_title(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   guard value.as_string() is Some(text) else {
     raise RenderError("title expects a string")
   }
@@ -134,9 +145,9 @@ fn builtin_title(value : Value, _args : Array[Value]) -> Value raise Error {
     } else {
       output.write_string(
         if start_word {
-          char.to_string().to_upper()
+          @ucd.to_uppercase(char)
         } else {
-          char.to_string().to_lower()
+          @ucd.to_lowercase(char)
         },
       )
       start_word = false
@@ -146,14 +157,17 @@ fn builtin_title(value : Value, _args : Array[Value]) -> Value raise Error {
 }
 
 ///|
-fn builtin_wordcount(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_wordcount(
+  value : Value,
+  _args : Array[Value],
+) -> Value raise JinjaError {
   guard value.as_string() is Some(text) else {
     raise RenderError("wordcount expects a string")
   }
   let mut count = 0
   let mut in_word = false
   for char in text {
-    if is_ws(char) {
+    if char != '_' && !(@ucd.general_category(char).group() is (L | N)) {
       in_word = false
     } else if !in_word {
       count += 1
@@ -164,88 +178,7 @@ fn builtin_wordcount(value : Value, _args : Array[Value]) -> Value raise Error {
 }
 
 ///|
-fn builtin_sum(value : Value, _args : Array[Value]) -> Value raise Error {
-  guard value is ListValue(items) else {
-    raise RenderError("sum expects a list")
-  }
-  let mut total : Value = IntValue(0)
-  for item in items {
-    total = apply_binop(total, BinOp::Add, item)
-  }
-  total
-}
-
-///|
-fn builtin_extreme(value : Value, maximum : Bool) -> Value raise Error {
-  guard value is ListValue(items) else {
-    raise RenderError(
-      if maximum {
-        "max expects a list"
-      } else {
-        "min expects a list"
-      },
-    )
-  }
-  guard items is [first, .. rest] else { return Undefined }
-  let mut selected = first
-  for item in rest {
-    let comparison = apply_binop(
-      item,
-      if maximum {
-        BinOp::Gt
-      } else {
-        BinOp::Lt
-      },
-      selected,
-    )
-    if (match comparison {
-        BoolValue(true) => true
-        _ => false
-      }) {
-      selected = item
-    }
-  }
-  selected
-}
-
-///|
-fn builtin_unique(value : Value, _args : Array[Value]) -> Value raise Error {
-  guard value is ListValue(items) else {
-    raise RenderError("unique expects a list")
-  }
-  let unique : Array[Value] = []
-  for item in items {
-    if !unique.any(existing => primitive_values_equal(existing, item)) {
-      unique.push(item)
-    }
-  }
-  ListValue(unique)
-}
-
-///|
-fn builtin_sort(value : Value, _args : Array[Value]) -> Value raise Error {
-  guard value is ListValue(items) else {
-    raise RenderError("sort expects a list")
-  }
-  let sorted = items.copy()
-  for right in 1..<sorted.length() {
-    let mut index = right
-    while index > 0 &&
-          (match apply_binop(sorted[index - 1], BinOp::Gt, sorted[index]) {
-            BoolValue(true) => true
-            _ => false
-          }) {
-      let temporary = sorted[index - 1]
-      sorted[index - 1] = sorted[index]
-      sorted[index] = temporary
-      index -= 1
-    }
-  }
-  ListValue(sorted)
-}
-
-///|
-fn builtin_map_entries(value : Value, mode : String) -> Value raise Error {
+fn builtin_map_entries(value : Value, mode : String) -> Value raise JinjaError {
   guard value is MapValue(entries) else {
     raise RenderError(mode + " expects a map")
   }
@@ -261,41 +194,61 @@ fn builtin_map_entries(value : Value, mode : String) -> Value raise Error {
 }
 
 ///|
-fn builtin_join(value : Value, args : Array[Value]) -> Value raise Error {
-  let separator = first_arg(args, StrValue("")).to_display_string()
-  match value {
-    ListValue(items) => StrValue(items.map(value_to_string).join(separator))
-    _ => raise RenderError("join expects a list")
+fn builtin_replace(
+  state : EngineState,
+  value : Value,
+  args : Array[Value],
+) -> Value raise JinjaError {
+  guard args is [old, new, count] && value.as_string() is Some(_) else {
+    raise RenderError("replace expects a string, old and new")
+  }
+  let mut remaining = match count {
+    Null => -1
+    IntValue(n) => n
+    _ => raise RenderError("Expected integer count")
+  }
+  let markup = state.options.autoescape &&
+    (value is SafeStr(_) || new is SafeStr(_) || old is SafeStr(_))
+  let limit = state.options.max_output_size
+  let text = render_text(value, markup, limit)
+  let replacement = render_text(new, markup, limit)
+  let pattern = render_text(old, false, limit)
+  let buf = TextBuffer::new(limit)
+  if pattern == "" {
+    if remaining != 0 {
+      buf.add(replacement)
+      remaining -= 1
+    }
+    for c in text {
+      buf.put(c)
+      if remaining != 0 {
+        buf.add(replacement)
+        remaining -= 1
+      }
+    }
+  } else {
+    let mut rest = text[:]
+    while remaining != 0 {
+      guard rest.split_once(pattern) is Some((prefix, suffix)) else { break }
+      buf.add(prefix.to_owned())
+      buf.add(replacement)
+      rest = suffix
+      remaining -= 1
+    }
+    buf.add(rest.to_owned())
+  }
+  let result = buf.out.to_string()
+  if markup {
+    SafeStr(result)
+  } else {
+    StrValue(result)
   }
 }
 
 ///|
-fn builtin_replace(value : Value, args : Array[Value]) -> Value raise Error {
-  guard args is [old, new, ..] else {
-    raise RenderError("replace expects old and new values")
-  }
+fn builtin_first(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
-    StrValue(text) =>
-      StrValue(
-        text.replace_all(
-          old=old.to_display_string(),
-          new=new.to_display_string(),
-        ),
-      )
-    SafeStr(text) =>
-      SafeStr(
-        text.replace_all(
-          old=old.to_display_string(),
-          new=new.to_display_string(),
-        ),
-      )
-    _ => raise RenderError("replace expects a string")
-  }
-}
-
-///|
-fn builtin_first(value : Value, _args : Array[Value]) -> Value raise Error {
-  match value {
+    StrValue(_) | SafeStr(_) => lookup(value, IntValue(0))
     ListValue([first, ..]) => first
     ListValue([]) => Undefined
     _ => raise RenderError("first expects a list")
@@ -303,8 +256,9 @@ fn builtin_first(value : Value, _args : Array[Value]) -> Value raise Error {
 }
 
 ///|
-fn builtin_last(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_last(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
+    StrValue(_) | SafeStr(_) => lookup(value, IntValue(-1))
     ListValue(items) =>
       match items.last() {
         Some(last) => last
@@ -315,17 +269,27 @@ fn builtin_last(value : Value, _args : Array[Value]) -> Value raise Error {
 }
 
 ///|
-fn builtin_reverse(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_reverse(
+  value : Value,
+  _args : Array[Value],
+) -> Value raise JinjaError {
   match value {
     ListValue(items) => ListValue(items.rev())
+    StrValue(text) => StrValue(String::from_array(text.to_array().rev()))
+    SafeStr(text) => SafeStr(String::from_array(text.to_array().rev()))
     _ => raise RenderError("reverse expects a list")
   }
 }
 
 ///|
-fn builtin_abs(value : Value, _args : Array[Value]) -> Value raise Error {
+fn builtin_abs(value : Value, _args : Array[Value]) -> Value raise JinjaError {
   match value {
-    IntValue(number) => IntValue(if number < 0 { -number } else { number })
+    IntValue(number) =>
+      if number < 0 {
+        number_value(-number.to_double())
+      } else {
+        value
+      }
     DoubleValue(number) =>
       DoubleValue(if number < 0.0 { -number } else { number })
     _ => raise RenderError("abs expects a number")
@@ -333,12 +297,10 @@ fn builtin_abs(value : Value, _args : Array[Value]) -> Value raise Error {
 }
 
 ///|
-fn builtin_string(value : Value, _args : Array[Value]) -> Value {
-  StrValue(value.to_display_string())
-}
-
-///|
-fn builtin_range(args : Array[Value], max_items : Int) -> Value raise Error {
+fn builtin_range(
+  args : Array[Value],
+  state : EngineState,
+) -> Value raise JinjaError {
   let (start, stop, step) = match args {
     [IntValue(stop)] => (0, stop, 1)
     [IntValue(start), IntValue(stop)] => (start, stop, 1)
@@ -349,298 +311,157 @@ fn builtin_range(args : Array[Value], max_items : Int) -> Value raise Error {
     raise RenderError("range step cannot be zero")
   }
   let result : Array[Value] = []
-  if step > 0 {
-    for current = start; current < stop; current = current + step {
-      if result.length() >= max_items {
-        raise RenderError("range exceeds the configured item limit")
-      }
-      result.push(IntValue(current))
+  let end = stop.to_int64()
+  let stride = step.to_int64()
+  // The first position beyond the endpoint may be outside Int32.
+  for current = start.to_int64()
+      (if step > 0 { current < end } else { current > end })
+      current = current + stride {
+    if result.length() >= state.options.max_range_size {
+      raise RenderError("range exceeds the configured item limit")
     }
-  } else {
-    for current = start; current > stop; current = current + step {
-      if result.length() >= max_items {
-        raise RenderError("range exceeds the configured item limit")
-      }
-      result.push(IntValue(current))
-    }
+    state.consume(1)
+    result.push(IntValue(current.to_int()))
   }
   ListValue(result)
 }
 
 ///|
-fn builtin_list(args : Array[Value]) -> Value {
-  ListValue(args)
-}
-
-///|
-fn builtin_test_defined(value : Value, _args : Array[Value]) -> Bool {
-  match value {
-    Undefined => false
-    _ => true
-  }
-}
-
-///|
-fn builtin_test_number(value : Value, _args : Array[Value]) -> Bool {
-  match value {
-    IntValue(_) | DoubleValue(_) => true
-    _ => false
-  }
-}
-
-///|
-fn builtin_test_string(value : Value, _args : Array[Value]) -> Bool {
-  match value {
-    StrValue(_) | SafeStr(_) => true
-    _ => false
-  }
-}
-
-///|
-fn builtin_test_iterable(value : Value, _args : Array[Value]) -> Bool {
-  match value {
-    StrValue(_) | SafeStr(_) | ListValue(_) | MapValue(_) => true
-    _ => false
-  }
-}
-
-///|
 fn Environment::install_builtins(self : Environment) -> Unit {
-  self.add_filter("upper", (value, args) => {
-    Ok(builtin_upper(value, args)) catch {
-      error => Err("\{error}")
+  self.install_filters()
+  self.install_tests()
+  self.functions["range"] = (state, args, kwargs) => {
+    if !kwargs.is_empty() {
+      raise RenderError("range does not accept keyword arguments")
     }
-  })
-  self.add_filter("lower", (value, args) => {
-    Ok(builtin_lower(value, args)) catch {
-      error => Err("\{error}")
+    builtin_range(args, state)
+  }
+  self.functions["list"] = (_, args, kwargs) => {
+    if !kwargs.is_empty() {
+      raise RenderError("list does not accept keyword arguments")
     }
-  })
-  self.add_filter("trim", (value, args) => {
-    Ok(builtin_trim(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("split", (value, args) => {
-    Ok(builtin_split(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("safe", (value, args) => Ok(builtin_safe(value, args)))
-  self.add_filter("escape", (value, args) => Ok(builtin_escape(value, args)))
-  self.add_filter("e", (value, args) => Ok(builtin_escape(value, args)))
-  self.add_filter("length", (value, args) => {
-    Ok(builtin_length(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("default", (value, args) => Ok(builtin_default(value, args)))
-  self.add_filter("capitalize", (value, args) => {
-    Ok(builtin_capitalize(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("title", (value, args) => {
-    Ok(builtin_title(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("wordcount", (value, args) => {
-    Ok(builtin_wordcount(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("sum", (value, args) => {
-    Ok(builtin_sum(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("min", (value, _args) => {
-    Ok(builtin_extreme(value, false)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("max", (value, _args) => {
-    Ok(builtin_extreme(value, true)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("unique", (value, args) => {
-    Ok(builtin_unique(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("sort", (value, args) => {
-    Ok(builtin_sort(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("keys", (value, _args) => {
-    Ok(builtin_map_entries(value, "keys")) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("values", (value, _args) => {
-    Ok(builtin_map_entries(value, "values")) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("items", (value, _args) => {
-    Ok(builtin_map_entries(value, "items")) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("join", (value, args) => {
-    Ok(builtin_join(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("replace", (value, args) => {
-    Ok(builtin_replace(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("first", (value, args) => {
-    Ok(builtin_first(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("last", (value, args) => {
-    Ok(builtin_last(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("reverse", (value, args) => {
-    Ok(builtin_reverse(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("abs", (value, args) => {
-    Ok(builtin_abs(value, args)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_filter("string", (value, args) => Ok(builtin_string(value, args)))
-  self.add_function("range", args => {
-    Ok(builtin_range(args, self.options().max_range_size)) catch {
-      error => Err("\{error}")
-    }
-  })
-  self.add_function("list", args => Ok(builtin_list(args)))
-  self.add_context_function("dict", (_, args, kwargs) => {
-    let result : Map[String, Value] = Map([])
-    match args {
-      [] => ()
-      [MapValue(entries)] =>
-        for key, value in entries {
-          result[key] = value
+    ListValue(args)
+  }
+  for name in ["dict", "namespace"] {
+    self.functions[name] = (state, args, kwargs) => {
+      let fields = match args {
+        [] => kwargs
+        [MapValue(entries)] => {
+          state.consume(entries.length())
+          let result = entries.copy()
+          for key, item in kwargs {
+            result[key] = item
+          }
+          result
         }
-      _ => return Err("dict expects zero arguments or one map")
+        _ => raise RenderError(name + " expects zero arguments or one map")
+      }
+      if name == "namespace" {
+        state.namespaces.push(fields)
+      }
+      MapValue(fields)
     }
-    for key, value in kwargs {
-      result[key] = value
+  }
+}
+
+///|
+fn Environment::install_tests(self : Environment) -> Unit {
+  for
+    name in [
+      "odd", "even", "defined", "undefined", "none", "boolean", "true", "false",
+      "integer", "float", "string", "mapping", "number", "sequence", "iterable",
+      "escaped", "lower", "upper", "filter", "test",
+    ] {
+    self.tests[name] = (state, value, args, kwargs) => {
+      if !args.is_empty() || !kwargs.is_empty() {
+        raise RenderError("Unexpected arguments for " + name)
+      }
+      match name {
+        "odd" | "even" => {
+          guard value is IntValue(n) else {
+            raise RenderError(name + " expects an integer")
+          }
+          (n % 2 == 0) == (name == "even")
+        }
+        "defined" => !(value is Undefined)
+        "undefined" => value is Undefined
+        "none" => value is Null
+        "boolean" => value is BoolValue(_)
+        "true" => value is BoolValue(true)
+        "false" => value is BoolValue(false)
+        "integer" => value is IntValue(_)
+        "float" => value is DoubleValue(_)
+        "string" => value.as_string() is Some(_)
+        "mapping" => value is MapValue(_)
+        "number" => value is (IntValue(_) | DoubleValue(_) | BoolValue(_))
+        "sequence" | "iterable" =>
+          value is (MapValue(_) | ListValue(_) | SafeStr(_) | StrValue(_))
+        "escaped" => value is SafeStr(_)
+        "lower" | "upper" => {
+          let text = render_text(value, false, state.options.max_output_size)
+          let lower = change_case(text, false)
+          let upper = change_case(text, true)
+          lower != upper &&
+          text == (if name == "lower" { lower } else { upper })
+        }
+        "filter" =>
+          value.as_string() is Some(key) &&
+          state.environment.filters.contains(key)
+        _ =>
+          value.as_string() is Some(key) &&
+          state.environment.tests.contains(key)
+      }
     }
-    Ok(MapValue(result))
-  })
-  self.add_context_function("namespace", (_, args, kwargs) => {
-    if !args.is_empty() {
-      Err("namespace only accepts keyword arguments")
-    } else {
-      Ok(MapValue(kwargs))
+  }
+  for
+    (name, op) in [
+      ("eq", BinOp::Eq),
+      ("==", Eq),
+      ("equalto", Eq),
+      ("!=", Ne),
+      ("ne", Ne),
+      ("lt", Lt),
+      ("<", Lt),
+      ("lessthan", Lt),
+      ("le", Le),
+      ("<=", Le),
+      ("gt", Gt),
+      (">", Gt),
+      ("greaterthan", Gt),
+      ("ge", Ge),
+      (">=", Ge),
+    ] {
+    self.tests[name] = (state, value, args, kwargs) => {
+      guard args is [other] && kwargs.is_empty() else {
+        raise RenderError(name + " expects one argument")
+      }
+      reject_undefined(value, state, name)
+      apply_binop(state, value, op, other) is BoolValue(true)
     }
-  })
-  self.add_test("defined", (value, args) => {
-    Ok(builtin_test_defined(value, args))
-  })
-  self.add_test("undefined", (value, args) => {
-    Ok(!builtin_test_defined(value, args))
-  })
-  self.add_test("number", (value, args) => Ok(builtin_test_number(value, args)))
-  self.add_test("string", (value, args) => Ok(builtin_test_string(value, args)))
-  self.add_test("iterable", (value, args) => {
-    Ok(builtin_test_iterable(value, args))
-  })
-  self.add_test("mapping", (value, _args) => {
-    Ok(
-      match value {
-        MapValue(_) => true
-        _ => false
-      },
-    )
-  })
-  self.add_test("none", (value, _args) => {
-    Ok(
-      match value {
-        Null => true
-        _ => false
-      },
-    )
-  })
-  self.add_test("odd", (value, _args) => {
-    match value {
-      IntValue(number) => Ok(number % 2 != 0)
-      _ => Err("odd expects an integer")
+  }
+  for
+    (name, key) in [("sameas", "other"), ("divisibleby", "num"), ("in", "seq")] {
+    self.tests[name] = (state, value, args, kwargs) => {
+      let bound = bind_options(name, [(key, Undefined)], args, kwargs)
+      let other = bound[0]
+      match name {
+        "sameas" =>
+          match (value, other) {
+            (BoolValue(a), BoolValue(b)) => a == b
+            (Null, Null) => true
+            (IntValue(a), IntValue(b)) => a == b
+            (ListValue(a), ListValue(b)) => physical_equal(a, b)
+            (MapValue(a), MapValue(b)) => physical_equal(a, b)
+            _ => physical_equal(value, other)
+          }
+        "in" => contains_value(state, other, value)
+        _ =>
+          match (value, other) {
+            (IntValue(n), IntValue(d)) if d != 0 =>
+              n.to_int64() % d.to_int64() == 0
+            _ => raise RenderError("divisibleby expects an integer divisor")
+          }
+      }
     }
-  })
-  self.add_test("even", (value, _args) => {
-    match value {
-      IntValue(number) => Ok(number % 2 == 0)
-      _ => Err("even expects an integer")
-    }
-  })
-  self.add_test("boolean", (value, _args) => {
-    Ok(
-      match value {
-        BoolValue(_) => true
-        _ => false
-      },
-    )
-  })
-  self.add_test("integer", (value, _args) => {
-    Ok(
-      match value {
-        IntValue(_) => true
-        _ => false
-      },
-    )
-  })
-  self.add_test("float", (value, _args) => {
-    Ok(
-      match value {
-        DoubleValue(_) => true
-        _ => false
-      },
-    )
-  })
-  self.add_test("sequence", (value, _args) => {
-    Ok(
-      match value {
-        StrValue(_) | SafeStr(_) | ListValue(_) => true
-        _ => false
-      },
-    )
-  })
-  self.add_test("equalto", (value, args) => {
-    Ok(
-      match args {
-        [other, ..] => primitive_values_equal(value, other)
-        [] => false
-      },
-    )
-  })
-  self.add_test("sameas", (value, args) => {
-    Ok(
-      match args {
-        [other, ..] => primitive_values_equal(value, other)
-        [] => false
-      },
-    )
-  })
-  self.add_test("divisibleby", (value, args) => {
-    match (value, args) {
-      (IntValue(number), [IntValue(divisor), ..]) if divisor != 0 =>
-        Ok(number % divisor == 0)
-      _ => Err("divisibleby expects an integer divisor")
-    }
-  })
+  }
 }

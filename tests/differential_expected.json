@@ -9,7 +9,7 @@
   },
   {
     "name": "expressions.txt",
-    "output": "answer=42|64|yes|true"
+    "output": "answer=42|64|yes|True"
   },
   {
     "name": "control.txt",
@@ -18,5 +18,33 @@
   {
     "name": "escape.html",
     "output": "&lt;unsafe&gt;"
+  },
+  {
+    "name": "unicode.txt",
+    "output": "😸|3"
+  },
+  {
+    "name": "scope.txt",
+    "output": "inner|outer"
+  },
+  {
+    "name": "loop.txt",
+    "output": "1=Ada,2=Bob"
+  },
+  {
+    "name": "macro.html",
+    "output": "<b>guest</b><b>&lt;Ada&gt;</b>"
+  },
+  {
+    "name": "defaults.txt",
+    "output": "anon|empty"
+  },
+  {
+    "name": "whitespace.txt",
+    "output": " ABC{{ text }}"
+  },
+  {
+    "name": "numbers.txt",
+    "output": "3000000000|3000000000|3000000000"
   }
 ]

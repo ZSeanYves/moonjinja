@@ -3,6 +3,12 @@
 // ============================================================
 
 ///|
+priv struct Cursor {
+  mut val : Int32
+  spans : Array[SourceSpan]
+}
+
+///|
 priv struct VarPath {
   parts : Array[String]
 }
@@ -23,6 +29,7 @@ priv struct MacroParam {
 // ==================== Operators ====================
 
 ///|
+#derive(Eq)
 priv enum BinOp {
   Add
   Sub
@@ -42,7 +49,7 @@ priv enum BinOp {
   Or
   In
   NotIn
-} derive(Eq)
+}
 
 ///|
 fn op_to_binop(op : String) -> BinOp? {
@@ -70,7 +77,7 @@ fn op_to_binop(op : String) -> BinOp? {
 }
 
 ///|
-fn precedence(op : BinOp) -> Int {
+fn precedence(op : BinOp) -> Int32 {
   match op {
     BinOp::Pow => 80
     BinOp::Mul | BinOp::Div | BinOp::FloorDiv | BinOp::Mod => 70
@@ -104,14 +111,19 @@ priv enum Expr {
   Binary(Expr, BinOp, Expr)
   Conditional(Expr, Expr, Expr?)
   Index(Expr, Expr)
+  Slice(Expr, Expr?, Expr?, Expr?)
+  Output(Expr, SourceSpan)
   TestCall(Expr, String, Bool, Array[Expr], Map[String, Expr])
   FunctionCall(Call)
   FilterChain(Expr, Array[Call])
   IfBlock(Expr, Array[Expr], Array[Expr])
-  ForBlock(String, Expr, Array[Expr], Array[Expr])
-  IncludeNode(String, Bool)
+  ForBlock(Array[String], Expr, Expr?, Array[Expr], Array[Expr])
+  IncludeNode(String, Bool, Bool)
   BlockNode(String, Array[Expr])
   SetStmt(String, Expr)
+  SetAttribute(String, String, Expr)
+  Capture(String?, Array[Call], Array[Expr])
+  Autoescape(Expr, Array[Expr])
   WithBlock(Map[String, Expr], Array[Expr])
   MacroDef(String, Array[MacroParam], Array[Expr])
   CallBlock(Call, Array[Expr])
@@ -158,9 +170,9 @@ fn is_var_end(t : Token) -> Bool {
 ///|
 ///调试用，
 fn parse_fail(
-  _i : Ref[Int],
+  _i : Cursor,
   _tokens : Array[Token],
-  _len : Int,
+  _len : Int32,
   msg : String,
 ) -> String raise JinjaError {
   //let from = if i.val >= 3 { i.val - 3 } else { 0 }
@@ -181,16 +193,16 @@ fn parse_fail(
 ///|
 fn parse(
   stream : TokenStream,
-  max_depth? : Int = 256,
-  enable_macros? : Bool = true,
-  enable_multi_template? : Bool = true,
-  enable_loop_controls? : Bool = true,
+  max_depth~ : Int32 = 256,
+  enable_macros~ : Bool = true,
+  enable_multi_template~ : Bool = true,
+  enable_loop_controls~ : Bool = true,
 ) -> Template raise JinjaError {
   let tokens = stream.tokens
-  let i : Ref[Int] = { val: 0 }
+  let i : Cursor = { val: 0, spans: stream.spans, }
   let len = tokens.length()
   try {
-    validate_parse_depth(tokens, max_depth)
+    validate_parse_depth(tokens, max_depth, i)
     let tpl = parse_template(tokens, i, len)
     validate_control_flow(tpl.body, 0)
     validate_unique_blocks(tpl.body, Map([]))
@@ -205,18 +217,7 @@ fn parse(
         } else {
           stream.spans.length() - 1
         }]
-      raise ParseError(
-        message +
-        " at " +
-        span.line.to_string() +
-        ":" +
-        span.column.to_string() +
-        " (bytes " +
-        span.start.to_string() +
-        ".." +
-        span.end.to_string() +
-        ")",
-      )
+      raise ParseError(message + span.location())
     }
     error => raise error
   }
@@ -251,7 +252,7 @@ fn validate_node_features(
     match node {
       MacroDef(_, _, _) | CallBlock(_, _) if !enable_macros =>
         raise ParseError("Macros are disabled")
-      IncludeNode(_, _) | ImportNode(_, _) | FromImportNode(_, _) if !enable_multi_template =>
+      IncludeNode(_, _, _) | ImportNode(_, _) | FromImportNode(_, _) if !enable_multi_template =>
         raise ParseError("Multi-template features are disabled")
       Break | Continue if !enable_loop_controls =>
         raise ParseError("Loop controls are disabled")
@@ -263,7 +264,7 @@ fn validate_node_features(
           else_body, enable_macros, enable_multi_template, enable_loop_controls,
         )
       }
-      ForBlock(_, _, body, else_body) => {
+      ForBlock(_, _, _, body, else_body) => {
         validate_node_features(
           body, enable_macros, enable_multi_template, enable_loop_controls,
         )
@@ -273,6 +274,8 @@ fn validate_node_features(
       }
       BlockNode(_, body)
       | WithBlock(_, body)
+      | Capture(_, _, body)
+      | Autoescape(_, body)
       | MacroDef(_, _, body)
       | CallBlock(_, body) =>
         validate_node_features(
@@ -286,46 +289,70 @@ fn validate_node_features(
 ///|
 fn validate_parse_depth(
   tokens : Array[Token],
-  max_depth : Int,
+  max_depth : Int32,
+  cursor : Cursor,
 ) -> Unit raise JinjaError {
   if max_depth <= 0 {
     raise ParseError("Parser nesting limit must be positive")
   }
-  let mut delimiter_depth = 0
-  let mut block_depth = 0
-  let mut unary_depth = 0
+  // Each frame remembers its parent's depth. Sibling arguments share a budget.
+  let blocks : Array[Int32] = []
+  let expressions : Array[Int32] = []
+  let mut depth = 0
   for index, token in tokens {
     match token {
-      Delimiter('(') | Delimiter('[') | Delimiter('{') => {
-        delimiter_depth += 1
-        unary_depth = 0
-      }
-      Delimiter(')') | Delimiter(']') | Delimiter('}') => {
-        delimiter_depth -= 1
-        unary_depth = 0
-      }
-      Operator("not") | Operator("+") | Operator("-") => unary_depth += 1
-      BlockStart(_) =>
+      BlockStart(_) => {
+        depth = 0
         match peek(tokens, index + 1) {
-          Identifier("if")
-          | Identifier("for")
-          | Identifier("with")
-          | Identifier("block")
-          | Identifier("macro")
-          | Identifier("call") => block_depth += 1
-          Identifier("endif")
-          | Identifier("endfor")
-          | Identifier("endwith")
-          | Identifier("endblock")
-          | Identifier("endmacro")
-          | Identifier("endcall") => block_depth -= 1
+          Identifier(
+            "if"
+            | "for"
+            | "with"
+            | "block"
+            | "macro"
+            | "call"
+            | "filter"
+            | "autoescape",
+          ) => blocks.push(blocks.last().unwrap_or(0) + 1)
+          Identifier("set") if peek(tokens, index + 3)
+            is (BlockEnd(_) | Operator("|")) =>
+            blocks.push(blocks.last().unwrap_or(0) + 1)
+          Identifier("elif") if !blocks.is_empty() =>
+            blocks[blocks.length() - 1] += 1
+          Identifier(
+            "endif"
+            | "endfor"
+            | "endwith"
+            | "endblock"
+            | "endmacro"
+            | "endcall"
+            | "endfilter"
+            | "endautoescape"
+            | "endset",
+          ) => ignore(blocks.pop())
           _ => ()
         }
-      _ => unary_depth = 0
+      }
+      VarStart(_) => depth = 0
+      Delimiter('(' | '[' | '{') => {
+        // A postfix index remains in the tree after its closing bracket.
+        if token is Delimiter('[') &&
+          index > 0 &&
+          tokens[index - 1]
+          is (Identifier(_) | StringLiteral(_) | Delimiter(')' | ']' | '}')) {
+          depth += 1
+        }
+        expressions.push(depth)
+        depth += 1
+      }
+      Delimiter(')' | ']' | '}') => depth = expressions.pop().unwrap_or(0)
+      Delimiter(',') => depth = expressions.last().unwrap_or(-1) + 1
+      Operator(_) | Identifier("if" | "is" | "in") | Delimiter('.') =>
+        depth += 1
+      _ => ()
     }
-    if delimiter_depth > max_depth ||
-      block_depth > max_depth ||
-      unary_depth > max_depth {
+    if depth > max_depth || blocks.last().unwrap_or(0) > max_depth {
+      cursor.val = index
       raise ParseError("Template parser nesting limit exceeded")
     }
   }
@@ -334,11 +361,14 @@ fn validate_parse_depth(
 ///|
 fn parse_template(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Template raise JinjaError {
   let mut parent : String? = None
   let parsed = parse_expr_list(tokens, i, len)
+  guard peek(tokens, i.val) is EOF else {
+    raise ParseError("Unexpected block terminator at template top level")
+  }
   let prefix : Array[Expr] = []
   let body : Array[Expr] = []
   let mut saw_extends = false
@@ -353,7 +383,14 @@ fn parse_template(
           }
         }
       _ => {
-        if !saw_extends {
+        if !saw_extends ||
+          node
+          is (SetStmt(_, _)
+          | SetAttribute(_, _, _)
+          | Capture(Some(_), _, _)
+          | MacroDef(_, _, _)
+          | ImportNode(_, _)
+          | FromImportNode(_, _)) {
           prefix.push(node)
         }
         body.push(node)
@@ -364,7 +401,7 @@ fn parse_template(
     prefix.clear()
   }
   // Template 是 struct；用记录字面量的“具名”写法，避免字段顺序陷阱
-  let tpl : Template = { parent, prefix, body }
+  let tpl : Template = { parent, prefix, body, }
   return tpl
 }
 
@@ -373,8 +410,8 @@ fn parse_template(
 ///|
 fn parse_extends_header(
   tokens : Array[Token],
-  i : Ref[Int],
-  _len : Int,
+  i : Cursor,
+  _len : Int32,
 ) -> String raise JinjaError {
   // 消费 BlockStart
   match tokens[i.val] {
@@ -413,7 +450,7 @@ fn parse_extends_header(
 // ==================== Core Helpers ====================
 
 ///|
-fn peek(tokens : Array[Token], i : Int) -> Token {
+fn peek(tokens : Array[Token], i : Int32) -> Token {
   if i < tokens.length() {
     tokens[i]
   } else {
@@ -422,7 +459,7 @@ fn peek(tokens : Array[Token], i : Int) -> Token {
 }
 
 ///|
-fn advance(i : Ref[Int]) -> Unit {
+fn advance(i : Cursor) -> Unit {
   i.val += 1
 }
 
@@ -437,7 +474,7 @@ fn is_delim(tok : Token, ch : Char) -> Bool {
 ///|
 fn expect_delim(
   tokens : Array[Token],
-  i : Ref[Int],
+  i : Cursor,
   ch : Char,
   what : String,
 ) -> Unit raise JinjaError {
@@ -450,66 +487,22 @@ fn expect_delim(
 // ==================== Value Conversion ====================
 
 ///|
-fn str_to_int(s : String) -> Int {
-  let chars = s.to_array()
-  let mut result = 0
-  let mut sign = 1
-  let mut start = 0
-  if chars.length() > 0 && chars[0] == '-' {
-    sign = -1
-    start = 1
-  }
-  for i in start..<chars.length() {
-    let c = chars[i]
-    if '0' <= c && c <= '9' {
-      result = result * 10 + (c.to_int() - '0'.to_int())
-    } else {
-      return 0
-    }
-  }
-  return result * sign
-}
-
-///|
-fn to_value_from_token_lit(lit : String) -> Value {
-  if lit == "true" {
-    return BoolValue(true)
-  }
-  if lit == "false" {
-    return BoolValue(false)
-  }
-  if lit == "null" {
-    return Null
-  }
-  let chars = lit.to_array()
-  let mut all_digits = true
-  let mut decimal_points = 0
-  for c in chars {
-    if c == '.' {
-      decimal_points += 1
-    } else if !('0' <= c && c <= '9') {
-      all_digits = false
-      break
-    }
-  }
-  if all_digits && decimal_points == 0 {
-    return IntValue(str_to_int(lit))
-  }
-  if all_digits && decimal_points == 1 {
-    let parts = lit.split(".").to_array()
-    if parts.length() == 2 {
-      let whole = str_to_int(parts[0].to_owned()).to_double()
-      let fraction_text = parts[1].to_owned()
-      let mut divisor = 1.0
-      for _ in fraction_text {
-        divisor *= 10.0
+fn to_value_from_token_lit(lit : String) -> Value raise JinjaError {
+  match lit {
+    "true" => BoolValue(true)
+    "false" => BoolValue(false)
+    "null" => Null
+    _ => {
+      let number = @string.parse_double(lit) catch {
+        _ => raise ParseError("Invalid numeric literal")
       }
-      return DoubleValue(
-        whole + str_to_int(fraction_text).to_double() / divisor,
-      )
+      if lit.contains(".") {
+        DoubleValue(number)
+      } else {
+        number_value(number)
+      }
     }
   }
-  return StrValue(lit)
 }
 
 // ==================== Expression Parsers ====================
@@ -517,8 +510,8 @@ fn to_value_from_token_lit(lit : String) -> Value {
 ///|
 fn parse_expr(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   let value = parse_binary_expr(tokens, i, len, 1)
   match peek(tokens, i.val) {
@@ -541,11 +534,18 @@ fn parse_expr(
 ///|
 fn parse_binary_expr(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
-  min_prec : Int,
+  i : Cursor,
+  len : Int32,
+  min_prec : Int32,
 ) -> Expr raise JinjaError {
-  let mut left = parse_unary_or_primary(tokens, i, len)
+  let mut left = if peek(tokens, i.val) is Operator("not") {
+    i.val += 1
+    // Comparisons belong to the operand of 'not', but 'and' and 'or' do not.
+    Unary(UnOp::Not, parse_binary_expr(tokens, i, len, precedence(And) + 1))
+  } else {
+    let operand = parse_unary_or_primary(tokens, i, len)
+    parse_filters(tokens, i, len, operand)
+  }
   while true {
     let tok = peek(tokens, i.val)
     match tok {
@@ -562,7 +562,7 @@ fn parse_binary_expr(
           _ => false
         }
         let name = match peek(tokens, i.val) {
-          Identifier(name) => {
+          Identifier(name) | Literal("true" | "false" as name) => {
             i.val += 1
             name
           }
@@ -619,14 +619,10 @@ fn parse_binary_expr(
 ///|
 fn parse_unary_or_primary(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
-  let base = match peek(tokens, i.val) {
-    Operator("not") => {
-      i.val += 1
-      Expr::Unary(UnOp::Not, parse_unary_or_primary(tokens, i, len))
-    }
+  match peek(tokens, i.val) {
     Operator("-") => {
       i.val += 1
       Expr::Unary(UnOp::Neg, parse_unary_or_primary(tokens, i, len))
@@ -635,16 +631,60 @@ fn parse_unary_or_primary(
       i.val += 1
       Expr::Unary(UnOp::Pos, parse_unary_or_primary(tokens, i, len))
     }
-    _ => parse_primary(tokens, i, len)
+    _ => {
+      let mut base = parse_primary(tokens, i, len)
+      while true {
+        match peek(tokens, i.val) {
+          Delimiter('.') => {
+            guard peek(tokens, i.val + 1) is Identifier(key) else {
+              raise ParseError("Expected attribute name")
+            }
+            i.val += 2
+            base = Index(base, Literal(StrValue(key)))
+          }
+          Delimiter('[') => {
+            i.val += 1
+            let start = if is_delim(peek(tokens, i.val), ':') {
+              None
+            } else {
+              Some(parse_expr(tokens, i, len))
+            }
+            if is_delim(peek(tokens, i.val), ':') {
+              i.val += 1
+              let stop = if peek(tokens, i.val) is Delimiter(':' | ']') {
+                None
+              } else {
+                Some(parse_expr(tokens, i, len))
+              }
+              let mut step = None
+              if is_delim(peek(tokens, i.val), ':') {
+                i.val += 1
+                if !is_delim(peek(tokens, i.val), ']') {
+                  step = Some(parse_expr(tokens, i, len))
+                }
+              }
+              base = Slice(base, start, stop, step)
+            } else {
+              guard start is Some(key) else {
+                raise ParseError("Expected index")
+              }
+              base = Index(base, key)
+            }
+            expect_delim(tokens, i, ']', "Expected ']' to close index")
+          }
+          _ => break
+        }
+      }
+      base
+    }
   }
-  parse_postfix(tokens, i, len, base)
 }
 
 ///|
 fn parse_call_args(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> (Array[Expr], Map[String, Expr]) raise JinjaError {
   expect_delim(tokens, i, '(', "Expected '(' after filter name")
   let args : Array[Expr] = []
@@ -688,57 +728,51 @@ fn parse_call_args(
 }
 
 ///|
-fn parse_postfix(
+fn parse_filters(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
-  base0 : Expr,
+  i : Cursor,
+  len : Int32,
+  base : Expr,
 ) -> Expr raise JinjaError {
-  let mut base = base0
-  let filters : Array[Call] = []
-  while i.val < len {
-    match tokens[i.val] {
-      Delimiter('[') => {
-        i.val += 1
-        let index = parse_expr(tokens, i, len)
-        expect_delim(tokens, i, ']', "Expected ']' to close index")
-        base = Expr::Index(base, index)
-      }
-      Operator(op) => {
-        if op != "|" {
-          break
-        } // ← 只在分支体里判断
-        i.val += 1 // 吃掉 '|'
-        let fname = match tokens[i.val] {
-          Identifier(s) => {
-            i.val += 1
-            s
-          }
-          _ => raise ParseError("Expected filter name after '|'")
-        }
-        let (args, kwargs) = if is_delim(tokens[i.val], '(') {
-          parse_call_args(tokens, i, len)
-        } else {
-          ([], Map([]))
-        }
-        let call : Call = { name: fname, args, kwargs }
-        filters.push(call)
-      }
-      _ => break
-    }
-  }
-  if filters.length() > 0 {
-    Expr::FilterChain(base, filters)
-  } else {
+  let filters = parse_filter_calls(tokens, i, len, false)
+  if filters.is_empty() {
     base
+  } else {
+    FilterChain(base, filters)
   }
+}
+
+///|
+fn parse_filter_calls(
+  tokens : Array[Token],
+  i : Cursor,
+  len : Int32,
+  block : Bool,
+) -> Array[Call] raise JinjaError {
+  let filters : Array[Call] = []
+  while (block && filters.is_empty()) || peek(tokens, i.val) is Operator("|") {
+    if !block || !filters.is_empty() {
+      i.val += 1
+    }
+    guard peek(tokens, i.val) is Identifier(name) else {
+      raise ParseError("Expected filter name after '|'")
+    }
+    i.val += 1
+    let (args, kwargs) = if is_delim(peek(tokens, i.val), '(') {
+      parse_call_args(tokens, i, len)
+    } else {
+      ([], Map([]))
+    }
+    filters.push({ name, args, kwargs, })
+  }
+  filters
 }
 
 ///|
 fn parse_primary(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   let tok = peek(tokens, i.val)
   match tok {
@@ -766,9 +800,17 @@ fn parse_primary(
       i.val += 1
       Expr::RawText(s)
     }
+    Identifier("none" | "None") => {
+      i.val += 1
+      Literal(Null)
+    }
+    Identifier("True" | "False" as flag) => {
+      i.val += 1
+      Literal(BoolValue(flag == "True"))
+    }
     Identifier(first) => {
       i.val += 1
-      let parts : Array[String] = Array::new()
+      let parts : Array[String] = []
       parts.push(first)
       while i.val + 1 < len {
         if is_delim(tokens[i.val], '.') {
@@ -785,7 +827,7 @@ fn parse_primary(
       }
       if is_delim(peek(tokens, i.val), '(') {
         let (args, kwargs) = parse_call_args(tokens, i, len)
-        return Expr::FunctionCall({ name: parts.join("."), args, kwargs })
+        return Expr::FunctionCall({ name: parts.join("."), args, kwargs, })
       }
       let a : VarPath = { parts, }
       Expr::Var(a)
@@ -865,22 +907,31 @@ fn parse_primary(
 ///|
 fn parse_expr_list(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Array[Expr] raise JinjaError {
-  let out : Array[Expr] = Array::new()
+  let out : Array[Expr] = []
   while i.val < len {
     let cur = tokens[i.val]
     match cur {
       EOF => return out
       VarStart(_) => {
+        let start = i.spans[i.val]
         i.val += 1
         let e = parse_expr(tokens, i, len)
         if i.val >= len || !is_var_end(tokens[i.val]) {
           raise ParseError("Expected '}}' to close variable tag")
         }
+        let end = i.spans[i.val]
         i.val += 1
-        out.push(e)
+        out.push(
+          Output(e, {
+            ..start,
+            end: end.end,
+            end_line: end.end_line,
+            end_column: end.end_column,
+          }),
+        )
       }
       BlockStart(_) => {
         // lookahead：这些交给外层块解析器处理
@@ -893,6 +944,9 @@ fn parse_expr_list(
                 id == "endblock" ||
                 id == "endmacro" ||
                 id == "endcall" ||
+                id == "endset" ||
+                id == "endfilter" ||
+                id == "endautoescape" ||
                 id == "else" ||
                 id == "elif" {
                 return out
@@ -923,6 +977,16 @@ fn parse_expr_list(
             } else if id == "set" {
               let e = parse_set_block(tokens, i, len)
               out.push(e)
+            } else if id == "filter" {
+              i.val += 2
+              out.push(parse_capture(tokens, i, len, None))
+            } else if id == "autoescape" {
+              i.val += 2
+              let expr = parse_expr(tokens, i, len)
+              expect_block_end(tokens, i, "Expected end of autoescape header")
+              let body = parse_expr_list(tokens, i, len)
+              parse_end_tag(tokens, i, "endautoescape")
+              out.push(Autoescape(expr, body))
             } else if id == "macro" {
               out.push(parse_macro_block(tokens, i, len))
             } else if id == "call" {
@@ -970,8 +1034,8 @@ fn parse_expr_list(
 ///|
 fn parse_if_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   // 进入 "{% if"
   match tokens[i.val] {
@@ -1019,8 +1083,8 @@ fn parse_if_block(
 ///|
 fn parse_if_remainder(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Array[Expr] raise JinjaError {
   if i.val + 1 >= len || !is_block_start(tokens[i.val]) {
     return []
@@ -1052,8 +1116,8 @@ fn parse_if_remainder(
 ///|
 fn parse_for_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   match tokens[i.val] {
     BlockStart(_) => i.val += 1
@@ -1068,23 +1132,39 @@ fn parse_for_block(
     }
     _ => ignore(parse_fail(i, tokens, len, "Expected 'for'"))
   }
-  let loop_var = match tokens[i.val] {
-    Identifier(n) => {
-      i.val += 1
-      n
-    }
-    _ => parse_fail(i, tokens, len, "Expected loop variable")
+  let names = []
+  let grouped = is_delim(peek(tokens, i.val), '(')
+  if grouped {
+    i.val += 1
   }
-  match tokens[i.val] {
-    Identifier(id) => {
-      if id != "in" {
-        ignore(parse_fail(i, tokens, len, "Expected 'in' in for"))
-      }
-      i.val += 1
+  while true {
+    guard peek(tokens, i.val) is Identifier(name) else {
+      raise ParseError("Expected loop variable")
     }
-    _ => ignore(parse_fail(i, tokens, len, "Expected 'in' in for"))
+    if name == "loop" {
+      raise ParseError("Cannot assign to loop")
+    }
+    names.push(name)
+    i.val += 1
+    if !is_delim(peek(tokens, i.val), ',') {
+      break
+    }
+    i.val += 1
   }
-  let iterable = parse_expr(tokens, i, len)
+  if grouped {
+    expect_delim(tokens, i, ')', "Expected closing parenthesis")
+  }
+  guard peek(tokens, i.val) is Identifier("in") else {
+    raise ParseError("Expected 'in' in for")
+  }
+  i.val += 1
+  let iterable = parse_binary_expr(tokens, i, len, 1)
+  let predicate = if peek(tokens, i.val) is Identifier("if") {
+    i.val += 1
+    Some(parse_expr(tokens, i, len))
+  } else {
+    None
+  }
   if i.val >= len || !is_block_end(tokens[i.val]) {
     ignore(parse_fail(i, tokens, len, "Expected '%}' after for header"))
   }
@@ -1124,14 +1204,14 @@ fn parse_for_block(
     ignore(parse_fail(i, tokens, len, "Expected '%}' after endfor"))
   }
   i.val += 1
-  Expr::ForBlock(loop_var, iterable, body, else_body)
+  Expr::ForBlock(names, iterable, predicate, body, else_body)
 }
 
 ///|
 fn parse_include(
   tokens : Array[Token],
-  i : Ref[Int],
-  _len : Int,
+  i : Cursor,
+  _len : Int32,
 ) -> Expr raise JinjaError {
   match tokens[i.val] {
     BlockStart(_) => i.val += 1
@@ -1152,6 +1232,13 @@ fn parse_include(
       s
     }
     _ => raise ParseError("Expected filename in include")
+  }
+  let optional = peek(tokens, i.val) is Identifier("ignore")
+  if optional {
+    guard peek(tokens, i.val + 1) is Identifier("missing") else {
+      raise ParseError("Expected 'missing' after 'ignore'")
+    }
+    i.val += 2
   }
   let mut with_context = true
   match peek(tokens, i.val) {
@@ -1176,14 +1263,14 @@ fn parse_include(
     BlockEnd(_) => i.val += 1
     _ => raise ParseError("Expected '%}' after include")
   }
-  Expr::IncludeNode(filename, with_context)
+  Expr::IncludeNode(filename, with_context, optional)
 }
 
 ///|
 fn parse_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   match tokens[i.val] {
     BlockStart(_) => i.val += 1
@@ -1233,8 +1320,8 @@ fn parse_block(
 ///|
 fn parse_set_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   match tokens[i.val] {
     BlockStart(_) => i.val += 1
@@ -1256,28 +1343,49 @@ fn parse_set_block(
     }
     _ => raise ParseError("Expected var name")
   }
-  match tokens[i.val] {
-    Operator(op) => {
-      if op != "=" {
-        raise ParseError("Expected '=' after var name")
-      }
-      i.val += 1
-    }
-    _ => raise ParseError("Expected '=' after var name")
+  if peek(tokens, i.val) is (BlockEnd(_) | Operator("|")) {
+    return parse_capture(tokens, i, len, Some(name))
   }
-  let value = parse_expr(tokens, i, len)
-  if i.val >= len || !is_block_end(tokens[i.val]) {
-    raise ParseError("Expected '%}' after set")
+  let attribute = if is_delim(peek(tokens, i.val), '.') {
+    guard peek(tokens, i.val + 1) is Identifier(field) else {
+      raise ParseError("Expected namespace field")
+    }
+    i.val += 2
+    Some(field)
+  } else {
+    None
+  }
+  guard peek(tokens, i.val) is Operator("=") else {
+    raise ParseError("Expected '=' after var name")
   }
   i.val += 1
-  Expr::SetStmt(name, value)
+  let value = parse_expr(tokens, i, len)
+  expect_block_end(tokens, i, "Expected '%}' after set")
+  match attribute {
+    Some(field) => SetAttribute(name, field, value)
+    None => SetStmt(name, value)
+  }
+}
+
+///|
+fn parse_capture(
+  tokens : Array[Token],
+  i : Cursor,
+  len : Int32,
+  name : String?,
+) -> Expr raise JinjaError {
+  let calls = parse_filter_calls(tokens, i, len, name is None)
+  expect_block_end(tokens, i, "Expected '%}' before capture")
+  let body = parse_expr_list(tokens, i, len)
+  parse_end_tag(tokens, i, if name is None { "endfilter" } else { "endset" })
+  Capture(name, calls, body)
 }
 
 ///|
 fn parse_with_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   // "{% with"
   match tokens[i.val] {
@@ -1360,7 +1468,7 @@ fn parse_with_block(
 ///|
 fn expect_block_end(
   tokens : Array[Token],
-  i : Ref[Int],
+  i : Cursor,
   message : String,
 ) -> Unit raise JinjaError {
   match peek(tokens, i.val) {
@@ -1372,7 +1480,7 @@ fn expect_block_end(
 ///|
 fn parse_end_tag(
   tokens : Array[Token],
-  i : Ref[Int],
+  i : Cursor,
   name : String,
 ) -> Unit raise JinjaError {
   match peek(tokens, i.val) {
@@ -1389,8 +1497,8 @@ fn parse_end_tag(
 ///|
 fn parse_macro_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   i.val += 2 // BlockStart, macro
   let name = match peek(tokens, i.val) {
@@ -1432,7 +1540,7 @@ fn parse_macro_block(
           None
         }
       }
-      params.push({ name: param_name, default })
+      params.push({ name: param_name, default, })
       match peek(tokens, i.val) {
         Delimiter(',') => i.val += 1
         Delimiter(')') => break
@@ -1450,8 +1558,8 @@ fn parse_macro_block(
 ///|
 fn parse_call_block(
   tokens : Array[Token],
-  i : Ref[Int],
-  len : Int,
+  i : Cursor,
+  len : Int32,
 ) -> Expr raise JinjaError {
   i.val += 2 // BlockStart, call
   let call = match parse_expr(tokens, i, len) {
@@ -1467,8 +1575,8 @@ fn parse_call_block(
 ///|
 fn parse_import(
   tokens : Array[Token],
-  i : Ref[Int],
-  _len : Int,
+  i : Cursor,
+  _len : Int32,
 ) -> Expr raise JinjaError {
   i.val += 2 // BlockStart, import
   let filename = match peek(tokens, i.val) {
@@ -1496,8 +1604,8 @@ fn parse_import(
 ///|
 fn parse_from_import(
   tokens : Array[Token],
-  i : Ref[Int],
-  _len : Int,
+  i : Cursor,
+  _len : Int32,
 ) -> Expr raise JinjaError {
   i.val += 2 // BlockStart, from
   let filename = match peek(tokens, i.val) {
@@ -1533,7 +1641,7 @@ fn parse_from_import(
 ///|
 fn validate_control_flow(
   nodes : Array[Expr],
-  loop_depth : Int,
+  loop_depth : Int32,
 ) -> Unit raise JinjaError {
   for node in nodes {
     match node {
@@ -1543,12 +1651,14 @@ fn validate_control_flow(
         validate_control_flow(then_body, loop_depth)
         validate_control_flow(else_body, loop_depth)
       }
-      ForBlock(_, _, body, else_body) => {
+      ForBlock(_, _, _, body, else_body) => {
         validate_control_flow(body, loop_depth + 1)
         validate_control_flow(else_body, loop_depth)
       }
-      BlockNode(_, body) | WithBlock(_, body) =>
-        validate_control_flow(body, loop_depth)
+      BlockNode(_, body)
+      | WithBlock(_, body)
+      | Capture(_, _, body)
+      | Autoescape(_, body) => validate_control_flow(body, loop_depth)
       MacroDef(_, _, body) | CallBlock(_, body) =>
         validate_control_flow(body, 0)
       ExtendsNode(_) =>
@@ -1576,12 +1686,15 @@ fn validate_unique_blocks(
         validate_unique_blocks(then_body, names)
         validate_unique_blocks(else_body, names)
       }
-      ForBlock(_, _, body, else_body) => {
+      ForBlock(_, _, _, body, else_body) => {
         validate_unique_blocks(body, names)
         validate_unique_blocks(else_body, names)
       }
-      WithBlock(_, body) | MacroDef(_, _, body) | CallBlock(_, body) =>
-        validate_unique_blocks(body, names)
+      WithBlock(_, body)
+      | Capture(_, _, body)
+      | Autoescape(_, body)
+      | MacroDef(_, _, body)
+      | CallBlock(_, body) => validate_unique_blocks(body, names)
       _ => ()
     }
   }

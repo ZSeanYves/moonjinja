@@ -9,19 +9,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: moonjinja-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7.0.1
 
       - name: Setup MoonBit
-        uses: hustcer/setup-moonbit@v1.22
+        uses: hustcer/setup-moonbit@v1.27
+
+      - name: Record toolchain and resolve dependencies
+        run: |
+          moon version --all
+          moon update
 
       - name: Check formatting
-        run: moon fmt --check
+        run: |
+          moon fmt --check
+          moon fmt --check tools/check_jinja.mbtx
 
       - name: Check all stable targets
         run: moon check --target all --deny-warn
@@ -32,15 +48,16 @@ jobs:
       - name: Run tests on all stable targets
         run: moon test --target all --deny-warn
 
-      - name: Verify MiniJinja differential fixtures
-        shell: bash
-        run: diff -u tests/differential_expected.json <(cargo run --quiet --manifest-path tools/minijinja-oracle/Cargo.toml < tests/differential_cases.json)
+      - name: Verify the public interface
+        run: |
+          moon info --target all
+          git diff --exit-code -- '*.mbti' moon.mod
 
       - name: Build native benchmarks
         run: moon bench --target native --release --build-only --deny-warn
 
       - name: Generate API documentation
-        run: bash tools/generate-docs.sh
+        run: moon doc
 
       - name: Generate coverage report
         run: |
@@ -54,8 +71,57 @@ jobs:
         run: moon package --list
 
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v7.0.0
+        uses: codecov/codecov-action@v7.2.0
         with:
           files: _build/coverage.xml
           disable_search: true
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  native:
+    name: Release on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: hustcer/setup-moonbit@v1.27
+      - run: |
+          moon version --all
+          moon update
+          moon test --target native --release --deny-warn
+
+  upstream:
+    name: Jinja differential and spelling checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: hustcer/setup-moonbit@v1.27
+      - name: Install pinned reference engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/reports"
+          moon version --all | tee "$RUNNER_TEMP/reports/moon.log"
+          python3 -m venv "$RUNNER_TEMP/oracle"
+          "$RUNNER_TEMP/oracle/bin/pip" install jinja2-cli==1.0.1 Jinja2==3.1.6 MarkupSafe==3.0.4
+          echo "$RUNNER_TEMP/oracle/bin" >> "$GITHUB_PATH"
+      - name: Check all upstream spellings and re-render Python fixtures
+        run: moonx tools/check_jinja.mbtx "$RUNNER_TEMP"/oracle/lib/python*/site-packages/jinja2 2>&1 | tee "$RUNNER_TEMP/reports/jinja.log"
+      - name: Verify MiniJinja reference
+        working-directory: tools/minijinja-oracle
+        run: |
+          rustc --version | tee "$RUNNER_TEMP/reports/rust.log"
+          cargo run --locked --quiet < ../../tests/differential_cases.json > "$RUNNER_TEMP/reports/minijinja.json"
+          diff -u ../../tests/differential_expected.json "$RUNNER_TEMP/reports/minijinja.json"
+      - name: Compare MoonJinja to both verified references
+        run: |
+          moon update
+          moon test src/differential --target all --release --deny-warn 2>&1 | tee "$RUNNER_TEMP/reports/moonjinja.log"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: differential-reports
+          path: ${{ runner.temp }}/reports
+          if-no-files-found: error

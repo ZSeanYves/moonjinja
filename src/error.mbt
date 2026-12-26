@@ -7,23 +7,24 @@ pub(all) suberror JinjaError {
 
 ///|
 /// UTF-8 byte and human-readable source range.
+#derive(Eq, Debug)
 pub(all) struct SourceSpan {
-  start : Int
-  end : Int
-  line : Int
-  column : Int
-  end_line : Int
-  end_column : Int
-} derive(Eq, Debug)
+  start : Int32
+  end : Int32
+  line : Int32
+  column : Int32
+  end_line : Int32
+  end_column : Int32
+}
 
 ///|
 /// Structured view over a lexer, parser, or render failure.
-pub struct ErrorDiagnostic {
-  priv stage : ErrorStage
-  priv message : String
-  priv template_name : String?
-  priv span : SourceSpan?
-  priv template_trace : Array[String]
+struct ErrorDiagnostic {
+  stage : ErrorStage
+  message : String
+  template_name : String?
+  span : SourceSpan?
+  template_trace : Array[String]
 }
 
 ///|
@@ -52,11 +53,12 @@ pub fn ErrorDiagnostic::template_trace(self : ErrorDiagnostic) -> Array[String] 
 }
 
 ///|
+#derive(Eq, Debug)
 pub(all) enum ErrorStage {
   Lexer
   Parser
   Render
-} derive(Eq, Debug)
+}
 
 ///|
 pub fn JinjaError::stage(self : JinjaError) -> ErrorStage {
@@ -104,7 +106,7 @@ fn diagnostic_template_trace(message : String) -> Array[String] {
 }
 
 ///|
-fn parse_positive_int(text : String) -> Int? {
+fn parse_positive_int(text : String) -> Int32? {
   if text == "" {
     return None
   }
@@ -123,7 +125,9 @@ fn diagnostic_span(message : String) -> SourceSpan? {
   guard message.find(" (bytes ") is Some(bytes_marker) else { return None }
   let bytes_tail = message[bytes_marker + 8:].to_owned()
   guard bytes_tail.find("..") is Some(separator) else { return None }
-  guard bytes_tail.find(")") is Some(close) else { return None }
+  guard bytes_tail.find(")") is Some(close) && close >= separator + 2 else {
+    return None
+  }
   guard parse_positive_int(bytes_tail[:separator].to_owned()) is Some(start) else {
     return None
   }
@@ -141,5 +145,17 @@ fn diagnostic_span(message : String) -> SourceSpan? {
   guard parse_positive_int(position[colon + 1:].to_owned()) is Some(column) else {
     return None
   }
-  Some({ start, end, line, column, end_line: line, end_column: column })
+  let tail = bytes_tail[close + 1:]
+  if tail.has_prefix(" to ") &&
+    tail[4:].split_once(":") is Some((row, col)) &&
+    parse_positive_int(row.to_owned()) is Some(end_line) &&
+    parse_positive_int(col.to_owned()) is Some(end_column) {
+    return Some({ start, end, line, column, end_line, end_column, })
+  }
+  Some({ start, end, line, column, end_line: line, end_column: column, })
+}
+
+///|
+fn SourceSpan::location(self : SourceSpan) -> String {
+  " at \{self.line}:\{self.column} (bytes \{self.start}..\{self.end}) to \{self.end_line}:\{self.end_column}"
 }

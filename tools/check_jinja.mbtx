@@ -1,0 +1,166 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+/// Read the pinned upstream dictionaries. Reject unfamiliar syntax instead of
+/// silently losing spellings when upgrading Jinja.
+async fn check_names(
+  dir : String,
+  file : String,
+  declaration : String,
+  group : String,
+  rows : Array[Json],
+  unsupported : Array[String],
+) -> Unit {
+  let source = @fs.read_text(dir + "/" + file + ".py")
+  guard source.split_once(declaration + " = {\n") is Some((_, rest)) &&
+    rest.split_once("\n}") is Some((body, _)) else {
+    fail("Missing " + declaration)
+  }
+  let upstream = []
+  for line in body.split("\n") {
+    let entry = line.trim()
+    guard entry.has_prefix("\"") &&
+      entry[1:].split_once("\": ") is Some((name, _)) else {
+      fail("Unrecognized registry entry " + entry.to_owned())
+    }
+    upstream.push(name.to_owned())
+  }
+  let supported = []
+  for row in rows {
+    if row
+      is {
+        "group": String(g),
+        "spelling": String(name),
+        "output": String(_),
+        ..
+      } &&
+      g == group {
+      supported.push(name)
+    }
+  }
+  let listed = supported + unsupported
+  listed.sort()
+  upstream.sort()
+  guard !supported.is_empty() && listed == upstream else {
+    fail(
+      "\{group} registry drift. Expected \{upstream.join(", ")}, got \{listed.join(", ")}",
+    )
+  }
+  println(
+    "\{group} spellings checked \{supported.length()}/\{upstream.length()} supported, excluded \{unsupported.join(", ")}",
+  )
+}
+
+///|
+fn main {
+  guard @env.args() is [_, dir] else {
+    fail("Pass the pinned site-packages/jinja2 directory")
+  }
+  let version = @process.run(
+    "jinja2",
+    ["--version"],
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=c => c == 0,
+  )
+  let text = (version.stdout_text() + version.stderr_text()).trim().to_owned()
+  guard text == "jinja2-cli v1.0.1\n - Jinja2 v3.1.6" else {
+    fail("Unexpected oracle version " + text)
+  }
+  println(text)
+  let corpus = @json.parse(@fs.read_text("tests/jinja.json"))
+  guard corpus
+    is {
+      "context": ctx,
+      "templates": Object(files),
+      "cases": Array(rows),
+      "unsupported": unsupported,
+      ..
+    } else {
+    fail("Missing corpus")
+  }
+  let gaps : Map[String, Array[String]] = @json.from_json(unsupported)
+  check_names(dir, "filters", "FILTERS", "filter", rows, gaps["filter"])
+  check_names(dir, "tests", "TESTS", "test", rows, gaps["test"])
+  check_names(
+    dir,
+    "defaults",
+    "DEFAULT_NAMESPACE",
+    "function",
+    rows,
+    gaps["function"],
+  )
+  let root = @fs.tmpdir(prefix="moonjinja-")
+  defer @fs.remove(root, recursive=true)
+  for name, entry in files {
+    guard !name.contains("/") &&
+      !name.contains("\\") &&
+      name.has_suffix(".j2") &&
+      entry is String(source) else {
+      fail("Invalid auxiliary template")
+    }
+    @fs.write_text(root + "/" + name, source)
+  }
+  let mut positives = 0
+  let mut negatives = 0
+  let mut failures = 0
+  for i, row in rows {
+    guard row is { "id": id, "template": String(source), "autoescape": esc, .. } &&
+      @json.from_json(id) == i + 1 else {
+      fail("Missing or unordered case")
+    }
+    let data = match row {
+      { "context": data, .. } => data
+      _ => ctx
+    }
+    @fs.write_text(root + "/context.json", data.stringify())
+    @fs.write_text(root + "/test.j2", source)
+    let args = ["--strict"]
+    if @json.from_json(esc) {
+      args.push("--autoescape")
+    }
+    args.push("test.j2")
+    args.push("context.json")
+    let result = @process.run(
+      "jinja2",
+      args,
+      cwd=root,
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=c => c == 0 || c == 1,
+    )
+    let out = result.stdout_text()
+    let err = result.stderr_text()
+    let matches = match row {
+      { "output": _, "error": _, .. } => fail("Ambiguous expectation")
+      { "output": String(expected), .. } => {
+        positives += 1
+        result.exit_code == 0 && err == "" && out == expected
+      }
+      { "error": String(kind), .. } => {
+        negatives += 1
+        result.exit_code == 1 && out == "" && err.has_prefix(kind + ":")
+      }
+      _ => fail("Missing expectation")
+    }
+    if !matches {
+      failures += 1
+      println(
+        "Mismatch \{row.stringify()} exit=\{result.exit_code} stdout=\{@json.to_json(out).stringify()} stderr=\{err}",
+      )
+    }
+  }
+  println(
+    "Jinja cases \{rows.length()}, outputs \{positives}, errors \{negatives}, mismatches \{failures}",
+  )
+  if positives == 0 || negatives == 0 || failures != 0 {
+    fail("Jinja differential verification failed")
+  }
+}

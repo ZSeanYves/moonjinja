@@ -6,10 +6,19 @@ MoonJinja is a runtime Jinja-style template engine for MoonBit. Version 0.2
 uses an `Environment` registry, accepts any `ToJson` value, caches compiled
 templates, and runs on wasm, wasm-gc, JavaScript, and native targets.
 
+Start with trusted templates and JSON-shaped data. For an existing Jinja
+project, check the [compatibility matrix](docs/COMPATIBILITY.md) and compare
+rendered outputs before migrating. Strict undefined handling is on by default.
+HTML autoescaping is off by default.
+
 ## Install
 ```bash
 moon add ZSeanYves/moonjinja@0.2.1
 ```
+
+This installs the July release. The fixes under [Unreleased](CHANGELOG.md)
+are only in the source tree. In 0.2.1, avoid replacing placeholders in safe
+HTML with untrusted values, even when autoescaping is enabled.
 
 Add the package to `moon.pkg`:
 
@@ -65,9 +74,9 @@ let output = environment.render("page.html", { "message": "Ready" })
 
 Loader results and parsed templates are cached. Replacing the loader
 invalidates loader-owned entries while preserving templates added with
-`add_template`. `reload_template` refreshes one loader entry, `clear_cache`
-reparses all registered sources, and a cache capacity of zero disables loader
-source snapshots as well as parsed-template caching.
+`add_template`. `reload_template` invalidates one entry. In this tree,
+`clear_cache` and `set_options` discard parsed templates and loader results.
+A capacity of zero disables both caches.
 
 For development reloads, `set_versioned_loader` returns `(source, version)`;
 the environment recompiles only when the version token changes.
@@ -101,11 +110,12 @@ template name, autoescape state, and sandbox state through
 
 ## Supported Syntax
 
-- Variables, dotted lookup, indexing, list/map literals, arithmetic, `**`,
+- Variables, chained lookup, negative indices, slices, list/map literals, arithmetic, `**`,
   `~`, chained comparisons, value-preserving `and`/`or`, inline conditionals,
   `in`, and `is` tests.
-- `if`/`elif`/`else`, `for`/`else`, loop metadata, `break`, and `continue`.
-- `set`, scoped `with`, `include` with or without context, and raw blocks.
+- `if`/`elif`/`else`, filtered loops, unpacking, loop metadata, `break`, and `continue`.
+- `set` and block capture, namespace assignment, scoped `with`, static includes,
+  `filter`, `autoescape`, and raw blocks.
 - `macro`, default parameters, `call`/`caller`, `import`, and `from import`.
 - Multi-level `extends`, `block`, `super()`, and `self.block()`.
 - Explicit `-` whitespace markers plus environment-level `trim_blocks` and
@@ -114,13 +124,15 @@ template name, autoescape state, and sandbox state through
 Built-in filters include `upper`, `lower`, `trim`, `split`, `safe`, `escape`
 (`e`), `length`, `default`, `join`, `replace`, `first`, `last`, `reverse`,
 `abs`, `string`, `capitalize`, `title`, `wordcount`, `sum`, `min`, `max`,
-`unique`, `sort`, `keys`, `values`, and `items`. Built-in functions include
+`unique`, `sort`, `keys`, `values`, `items`, `map`, `selectattr`, `rejectattr`,
+`select`, `reject`, `list`, `format`, and `tojson`. Built-in functions include
 `range`, `list`, `dict`, and `namespace`.
 
 ## Safety And Limits
 
-Enable autoescape for HTML output. `escape` always encodes unsafe text and
-returns a safe string; `safe` must only be used with trusted HTML.
+Enable autoescape for HTML output. `escape` encodes unsafe text and returns a
+safe string. Use `safe` only with trusted HTML. Review the
+[security model](docs/SECURITY.md) before accepting external templates.
 
 `RenderOptions` configures strict undefined values, whitespace behavior, fuel,
 parser/renderer/include depth, UTF-8 output and source byte limits, cache
@@ -129,7 +141,8 @@ Template names reject absolute paths, drive-letter paths, and `..` segments.
 Include and inheritance cycles are rejected.
 
 `with_sandbox(true)` forces autoescape, rejects `safe`, and denies custom
-extensions unless explicitly admitted with `allow_extension_in_sandbox`.
+extensions by default. Approve individual registrations using
+`allow_filter_in_sandbox`, `allow_test_in_sandbox`, or `allow_function_in_sandbox`.
 Host callbacks and loaders remain trusted application code and need an outer
 process/container boundary when templates are fully untrusted.
 
@@ -137,6 +150,10 @@ process/container boundary when templates are fully untrusted.
 building the complete result string.
 
 ## Validation
+
+The source tree is tested with MoonBit 1.0.0-rc3. Unicode case mapping and
+word counting use `moonbit-community/ucd@0.5.2`. Python and Rust are only
+needed to verify the upstream references.
 
 ```bash
 moon fmt --check

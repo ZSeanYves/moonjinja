@@ -77,3 +77,32 @@ test "strict undefined error path" (bench : @bench.T) {
     }
   })
 }
+
+///|
+test "report filter pipeline on 100 rows" (bench : @bench.T) {
+  let env = Environment::new()
+  env.add_template(
+    "report", "{{ value|selectattr('id','even')|sort(attribute='id')|map(attribute='name')|join(',') }}",
+  )
+  let data : Array[Json] = Array::makei(100, i => {
+    "id": @json.to_json(99 - i),
+    "name": @json.to_json(i.to_string()),
+  })
+  let rows = @json.to_json(data)
+  let template = env.get_template("report")
+  assert_true(template.render_json(rows).has_prefix("99,97,95,"))
+  bench.bench(() => {
+    bench.keep(template.render_json(rows)) catch {
+      _ => bench.keep(0)
+    }
+  })
+}
+
+///|
+test "unique on 1000 distinct values" (bench : @bench.T) {
+  let env = Environment::new()
+  env.add_template("unique", "{{ range(1000)|unique|length }}")
+  let template = env.get_template("unique")
+  assert_eq(template.render(0), "1000")
+  bench.bench(() => bench.keep(template.render(0)) catch { _ => bench.keep(0) })
+}

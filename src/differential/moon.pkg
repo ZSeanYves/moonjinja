@@ -1,0 +1,37 @@
+import {
+  "ZSeanYves/moonjinja",
+  "moonbitlang/core/json",
+} for "test"
+
+rule(
+  name: "cases",
+  command: ":embed --text --name cases_json -i $input -o $output",
+)
+
+dev_build(
+  rule: "cases",
+  input: "../../tests/differential_cases.json",
+  output: "cases_generated_test.mbt",
+)
+
+rule(
+  name: "expected",
+  command: ":embed --text --name expected_json -i $input -o $output",
+)
+
+dev_build(
+  rule: "expected",
+  input: "../../tests/differential_expected.json",
+  output: "expected_generated_test.mbt",
+)
+
+rule(
+  name: "jinja",
+  command: ":embed --text --name jinja_json -i $input -o $output",
+)
+
+dev_build(
+  rule: "jinja",
+  input: "../../tests/jinja.json",
+  output: "jinja_generated_test.mbt",
+)

@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+- **Output changes** affect booleans, nulls, integral floats, lists, maps,
+  HTML quotes, safe-string concatenation, case-insensitive ordering and unique.
+  Review generated files and snapshot expectations before upgrading.
+- Add negative indices, slices, chained lookup, filtered loops, unpacking,
+  namespace assignment, block capture, filter and autoescape blocks.
+  Preserve later assignments in macros and resolve imported helpers locally.
+- Validate built-in argument names, duplicates and arity. Add map, select,
+  reject, attribute projections, HTML-safe JSON, limited percent formatting
+  and Unicode character data from moonbit-community/ucd 0.5.2.
+- Bound intermediate output and account for collection work and expression
+  recursion. Add per-kind sandbox grants and spans for interpolation failures.
+- Verify Python Jinja 3.1.6 outputs, error categories, spelling inventory and
+  keyword mutations. Run native release tests on Linux, macOS and Windows in CI.
+- Migrate to MoonBit 1.0.0-rc3 and native `moon doc`. Use `.moonignore` for
+  packaging. Move the benchmark import out of the runtime package dependencies.
+- Run shared fixtures through MoonJinja on all four targets and check the
+  reference outputs against MiniJinja 3.1.0 with Rust 1.101.0.
+- Enforce sandbox escaping regardless of option order. Keep host extensions
+  isolated after approval. Check every path separator before invoking a loader.
+- Escape replacement text in safe HTML and honor the optional replacement count.
+  Respect sort direction and case sensitivity. Preserve built-in error messages.
+- Reject stray block terminators, isolate included macros and correct unary
+  operator precedence. Strict filters now reject undefined input except for
+  `default`, `d` and `items`. Parenthesize a filtered result before indexing it.
+- Promote whole numbers beyond Int32 to Double instead of wrapping or clamping.
+  Larger numbers still have Double precision. Guard range stepping at Int32 limits.
+- Clear loader snapshots together with parsed templates on `clear_cache` and
+  `set_options`. The most recent registration for an extension kind and name
+  replaces either callback variant.
+
 ## 0.2.1 - 2026-07-22
 
 - Replace the public lexer/parser facade with `Environment`, `CompiledTemplate`,

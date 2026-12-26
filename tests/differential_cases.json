@@ -28,5 +28,47 @@
     "template": "{{ value }}",
     "context": { "value": "<unsafe>" },
     "autoescape": true
+  },
+  {
+    "name": "unicode.txt",
+    "template": "{{ text[1] }}|{{ text|length }}",
+    "context": { "text": "a😸中" },
+    "autoescape": false
+  },
+  {
+    "name": "scope.txt",
+    "template": "{% set x='outer' %}{% with x='inner' %}{{ x }}{% endwith %}|{{ x }}",
+    "context": {},
+    "autoescape": false
+  },
+  {
+    "name": "loop.txt",
+    "template": "{% for item in items %}{{ loop.index }}={{ item.name }}{% if not loop.last %},{% endif %}{% endfor %}",
+    "context": { "items": [{"name":"Ada"}, {"name":"Bob"}] },
+    "autoescape": false
+  },
+  {
+    "name": "macro.html",
+    "template": "{% macro show(x='guest') %}<b>{{ x }}</b>{% endmacro %}{{ show() }}{{ show(x=name) }}",
+    "context": { "name": "<Ada>" },
+    "autoescape": true
+  },
+  {
+    "name": "defaults.txt",
+    "template": "{{ missing|default('anon') }}|{{ ''|default('empty',true) }}",
+    "context": {},
+    "autoescape": false
+  },
+  {
+    "name": "whitespace.txt",
+    "template": " A  {{- 'B' -}} C{% raw %}{{ text }}{% endraw %}",
+    "context": {},
+    "autoescape": false
+  },
+  {
+    "name": "numbers.txt",
+    "template": "{{ n }}|{{ 2000000000 + 1000000000 }}|{{ 3000000000 }}",
+    "context": { "n": 3000000000 },
+    "autoescape": false
   }
 ]

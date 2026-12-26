@@ -14,14 +14,6 @@ description = "A Jinja-style runtime template engine for MoonBit"
 
 source = "src"
 
-options(
-  exclude: [
-    "codecov.yml",
-    "tools",
-    "tests",
-    "src/*_test.mbt",
-    "src/*_bench.mbt",
-    "docs/MAINTENANCE_PLAN.md",
-    "docs/RELEASE_CHECKLIST.md",
-  ],
-)
+import {
+  "moonbit-community/ucd@0.5.2",
+}

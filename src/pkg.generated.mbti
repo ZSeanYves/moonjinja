@@ -1,8 +1,9 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "ZSeanYves/moonjinja"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -18,17 +19,13 @@ pub fn JinjaError::message(Self) -> String
 pub fn JinjaError::stage(Self) -> ErrorStage
 
 // Types and methods
-pub struct CompiledTemplate {
-  // private fields
-}
-pub fn[T : ToJson] CompiledTemplate::render(Self, T) -> String raise JinjaError
-pub fn CompiledTemplate::render_json(Self, Json) -> String raise JinjaError
-pub fn CompiledTemplate::render_json_to(Self, Json, (String) -> Unit) -> Unit raise JinjaError
-pub fn[T : ToJson] CompiledTemplate::render_to(Self, T, (String) -> Unit) -> Unit raise JinjaError
+type CompiledTemplate
+pub fn[T : @json.ToJson] CompiledTemplate::render(Self, T) -> String raise JinjaError
+pub fn CompiledTemplate::render_json(Self, @json.Json) -> String raise JinjaError
+pub fn CompiledTemplate::render_json_to(Self, @json.Json, (String) -> Unit) -> Unit raise JinjaError
+pub fn[T : @json.ToJson] CompiledTemplate::render_to(Self, T, (String) -> Unit) -> Unit raise JinjaError
 
-pub struct Environment {
-  // private fields
-}
+type Environment
 pub fn Environment::add_context_filter(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Value, String]) -> Unit
 pub fn Environment::add_context_function(Self, String, (ExtensionContext, Array[Value], Map[String, Value]) -> Result[Value, String]) -> Unit
 pub fn Environment::add_context_test(Self, String, (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[Bool, String]) -> Unit
@@ -37,6 +34,9 @@ pub fn Environment::add_function(Self, String, (Array[Value]) -> Result[Value, S
 pub fn Environment::add_template(Self, String, String) -> Unit raise JinjaError
 pub fn Environment::add_test(Self, String, (Value, Array[Value]) -> Result[Bool, String]) -> Unit
 pub fn Environment::allow_extension_in_sandbox(Self, String) -> Unit
+pub fn Environment::allow_filter_in_sandbox(Self, String) -> Unit
+pub fn Environment::allow_function_in_sandbox(Self, String) -> Unit
+pub fn Environment::allow_test_in_sandbox(Self, String) -> Unit
 pub fn Environment::clear_autoescape_callback(Self) -> Unit
 pub fn Environment::clear_cache(Self) -> Unit
 pub fn Environment::get_template(Self, String) -> CompiledTemplate raise JinjaError
@@ -46,61 +46,57 @@ pub fn Environment::remove_filter(Self, String) -> Unit
 pub fn Environment::remove_function(Self, String) -> Unit
 pub fn Environment::remove_template(Self, String) -> Unit
 pub fn Environment::remove_test(Self, String) -> Unit
-pub fn[T : ToJson] Environment::render(Self, String, T) -> String raise JinjaError
+pub fn[T : @json.ToJson] Environment::render(Self, String, T) -> String raise JinjaError
 pub fn Environment::set_autoescape_callback(Self, (String) -> Bool) -> Unit
 pub fn Environment::set_loader(Self, (String) -> Result[String, String]) -> Unit
 pub fn Environment::set_options(Self, RenderOptions) -> Unit
 pub fn Environment::set_versioned_loader(Self, (String) -> Result[(String, String), String]) -> Unit
 
-pub struct ErrorDiagnostic {
-  // private fields
-}
+type ErrorDiagnostic
 pub fn ErrorDiagnostic::message(Self) -> String
 pub fn ErrorDiagnostic::span(Self) -> SourceSpan?
 pub fn ErrorDiagnostic::stage(Self) -> ErrorStage
 pub fn ErrorDiagnostic::template_name(Self) -> String?
 pub fn ErrorDiagnostic::template_trace(Self) -> Array[String]
 
+#derive(Eq, @debug.Debug)
 pub(all) enum ErrorStage {
   Lexer
   Parser
   Render
-} derive(Eq, @debug.Debug)
-
-pub struct ExtensionContext {
-  // private fields
 }
+
+type ExtensionContext
 pub fn ExtensionContext::autoescape(Self) -> Bool
 pub fn ExtensionContext::sandboxed(Self) -> Bool
 pub fn ExtensionContext::template_name(Self) -> String
 
-pub struct RenderOptions {
-  // private fields
-}
+type RenderOptions
 pub fn RenderOptions::default() -> Self
 pub fn RenderOptions::with_autoescape(Self, Bool) -> Self
-pub fn RenderOptions::with_cache_capacity(Self, Int) -> Self
-pub fn RenderOptions::with_compile_limits(Self, Int, Int) -> Self
+pub fn RenderOptions::with_cache_capacity(Self, Int32) -> Self
+pub fn RenderOptions::with_compile_limits(Self, Int32, Int32) -> Self
 pub fn RenderOptions::with_features(Self, Bool, Bool, Bool) -> Self
-pub fn RenderOptions::with_limits(Self, Int, Int, Int) -> Self
+pub fn RenderOptions::with_limits(Self, Int32, Int32, Int32) -> Self
 pub fn RenderOptions::with_sandbox(Self, Bool) -> Self
 pub fn RenderOptions::with_strict_undefined(Self, Bool) -> Self
-pub fn RenderOptions::with_structural_limits(Self, Int, Int) -> Self
+pub fn RenderOptions::with_structural_limits(Self, Int32, Int32) -> Self
 pub fn RenderOptions::with_whitespace_control(Self, Bool, Bool) -> Self
 
+#derive(Eq, @debug.Debug)
 pub(all) struct SourceSpan {
-  start : Int
-  end : Int
-  line : Int
-  column : Int
-  end_line : Int
-  end_column : Int
-} derive(Eq, @debug.Debug)
+  start : Int32
+  end : Int32
+  line : Int32
+  column : Int32
+  end_line : Int32
+  end_column : Int32
+}
 
 pub(all) enum Value {
   Undefined
   Null
-  IntValue(Int)
+  IntValue(Int32)
   DoubleValue(Double)
   BoolValue(Bool)
   StrValue(String)
@@ -108,11 +104,10 @@ pub(all) enum Value {
   ListValue(Array[Value])
   MapValue(Map[String, Value])
 }
-pub fn Value::as_int(Self) -> Int?
+pub fn Value::as_int(Self) -> Int32?
 pub fn Value::as_string(Self) -> String?
 pub fn Value::to_display_string(Self) -> String
 
 // Type aliases
 
 // Traits
-

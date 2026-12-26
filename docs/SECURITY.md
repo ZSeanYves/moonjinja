@@ -1,31 +1,40 @@
 # 安全模型
 
-## 默认边界
+## 模板与数据分开管理
 
-- `autoescape` 对普通字符串执行 HTML named-entity 编码；`SafeStr` 原样输出。
-- 模板名拒绝空名称、绝对路径、Windows 盘符和任意 `..` path segment。
-- caller context 会复制，模板赋值不能修改调用者的输入对象。
-- include 和 extends 循环会失败。
-- fuel、parser/renderer/include/继承深度、UTF-8 输出/源码字节数、缓存容量和
-  `range` 项数均有默认上限。
-- 除零、非法类型操作、未知扩展和 strict undefined 均返回错误，不静默降级。
+推荐由应用维护模板，只把用户输入作为数据传入。普通渲染默认关闭自动转义。
+渲染 HTML 时开启 `with_autoescape(true)`，或为每个逻辑模板名配置回调。
+模板中的静态标记会直接输出。HTML 实体转义无法检查 URL 协议，也无法替代
+JavaScript、CSS、JSON 等上下文所需的编码。
 
-## 可信边界
+`safe` 只适用于可信 HTML。当前源码在安全字符串上执行 `replace` 且开启自动转义时，
+会编码普通替换文本。**已发布的 0.2.1 没有这项保护**，请将变量直接写入模板，
+避免向已标记安全的字符串中替换外部文本。
 
-`safe` 会明确绕过转义，只能用于可信 HTML。用户注册的 loader、filter、function 和
-test 是宿主应用代码，不受解释器 fuel 或副作用限制。不要向不可信模板开放具有文件、
-网络、凭证或进程权限的扩展。
+## 沙箱与扩展
 
-MoonJinja 不支持任意 MoonBit 对象反射，普通输入必须经过 `ToJson`。这减少了属性穿透
-攻击面，但不等同完整 sandbox；需要执行不可信模板的应用仍应在进程/容器层设置 CPU、
-内存和时间限制。
+当前源码中，`with_sandbox(true)` 在渲染时强制开启 HTML 自动转义，拒绝 `safe`，
+即使模板使用 autoescape false 也保持转义。默认拒绝宿主扩展，间接调用同样检查。
+优先使用 `allow_filter_in_sandbox`、`allow_function_in_sandbox` 或
+`allow_test_in_sandbox`。旧接口 `allow_extension_in_sandbox(name)` 会放行当时已注册的全部同名扩展。
+重新注册会撤销对应种类和名称的授权。
+回调参数与返回值会深拷贝，获准扩展仍可执行宿主代码、返回安全字符串或产生副作用。
+0.2.1 的选项设置顺序会影响强制转义，放行扩展还会取消值隔离。
 
-## Sandbox 模式
+loader 不受扩展白名单限制。当前源码统一检查绝对路径、盘符和斜杠或反斜杠分隔的
+`..`。0.2.1 对多个反斜杠的处理不完整。宿主应限制可加载的逻辑名称，负责实际存储
+的访问权限和路径边界。避免向模板传递不需要的敏感数据。
 
-`RenderOptions::with_sandbox(true)` 会强制 HTML autoescape，拒绝模板使用 `safe`，
-并默认拒绝用户注册的 filter/function/test。只有调用
-`allow_extension_in_sandbox(name)` 后该扩展才可执行。回调参数和返回值在边界深拷贝，
-避免扩展通过共享 `Array`/`Map` 修改渲染上下文。
+## 资源与失败
 
-这仍不是操作系统级隔离：loader 和显式放行的扩展是可信宿主代码。对于完全不可信的
-模板，还应在进程或容器层限制 CPU、内存、时间和外部权限。
+默认上限见 `src/environment.mbt` 中的 `RenderOptions::default`。源码和输出按 UTF-8
+字节计量。拼接、join、replace、格式填充、容器显示和 JSON 序列化也检查中间文本上限。
+解析深度限制包括运算符链和连续 elif。表达式、上下文转换和扩展复制限制递归。
+fuel 计入求值、循环、range、集合变换、嵌套比较和扩展参数复制等操作。
+这些预算无法计量进程峰值内存、全部字符串扫描、排序比较、loader 或回调执行时间。
+应用仍需约束传入数据体积。流式写出失败时无法收回先前的片段。
+
+不建议在共享进程内执行完全不可信的模板。如业务必须支持，应隔离运行进程、限制
+CPU、内存、时间与权限，并对最终输出另做安全检查。上游
+[Jinja 沙箱指南](https://jinja.palletsprojects.com/en/stable/sandbox/)也将资源限制、
+输出用途与数据最小化留给宿主。

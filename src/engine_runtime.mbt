@@ -5,7 +5,7 @@ priv struct Context {
 
 ///|
 fn Context::new(root : Map[String, Value]) -> Context {
-  { scopes: [root.copy()] }
+  { scopes: [root.copy()], }
 }
 
 ///|
@@ -26,23 +26,16 @@ fn Context::set(self : Context, name : String, value : Value) -> Unit {
 }
 
 ///|
-fn Context::resolve(self : Context, path : VarPath) -> Value? {
-  guard path.parts is [first, .. rest] else { return None }
-  let mut current : Value? = None
+fn Context::resolve(self : Context, path : VarPath) -> Value raise JinjaError {
+  let mut current : Value = Undefined
   for index = self.scopes.length() - 1; index >= 0; index = index - 1 {
-    match self.scopes[index].get(first) {
-      Some(value) => {
-        current = Some(value)
-        break
-      }
-      None => ()
+    if self.scopes[index].get(path.parts[0]) is Some(value) {
+      current = value
+      break
     }
   }
-  for part in rest {
-    current = match current {
-      Some(MapValue(values)) => values.get(part)
-      _ => return None
-    }
+  for part in path.parts[1:] {
+    current = lookup(current, StrValue(part))
   }
   current
 }
@@ -54,13 +47,13 @@ fn Context::snapshot(self : Context) -> Array[Map[String, Value]] {
 
 ///|
 fn Context::copy(self : Context) -> Context {
-  { scopes: self.snapshot() }
+  { scopes: self.snapshot(), }
 }
 
 ///|
 priv struct BlockFrame {
   name : String
-  index : Int
+  index : Int32
 }
 
 ///|
@@ -69,37 +62,41 @@ priv struct MacroDefinition {
   params : Array[MacroParam]
   body : Array[Expr]
   captured : Array[Map[String, Value]]
+  library : Int32?
 }
 
 ///|
 priv struct EngineState {
   environment : Environment
-  options : RenderOptions
-  mut fuel : Int
-  mut recursion : Int
-  mut output_size : Int
+  mut options : RenderOptions
+  mut fuel : Int32
+  mut recursion : Int32
+  mut output_size : Int32
   block_chains : Map[String, Array[Array[Expr]]]
   block_stack : Array[BlockFrame]
-  macros : Map[String, MacroDefinition]
+  mut macros : Map[String, MacroDefinition]
+  libraries : Array[Map[String, MacroDefinition]]
+  namespaces : Array[Map[String, Value]]
   template_stack : Array[String]
 }
 
 ///|
+#derive(Eq)
 priv enum Flow {
   Normal
   BreakFlow
   ContinueFlow
-} derive(Eq)
+}
 
 ///|
 fn EngineState::consume(
   self : EngineState,
-  amount : Int,
+  amount : Int32,
 ) -> Unit raise JinjaError {
-  self.fuel -= amount
-  if self.fuel < 0 {
+  if amount < 0 || amount > self.fuel {
     raise RenderError("Template fuel exhausted")
   }
+  self.fuel -= amount
 }
 
 ///|
@@ -143,10 +140,12 @@ fn write_checked(
   text : String,
   state : EngineState,
 ) -> Unit raise JinjaError {
-  state.output_size += utf8_length(text)
-  if state.output_size > state.options.max_output_size {
+  let size = utf8_length(text)
+  if state.output_size > state.options.max_output_size ||
+    size > state.options.max_output_size - state.output_size {
     raise RenderError("Template output size limit exceeded")
   }
+  state.output_size += size
   output.write(text)
 }
 
@@ -208,6 +207,8 @@ fn render_compiled_into(
     block_chains: chains,
     block_stack: [],
     macros: Map([]),
+    libraries: [],
+    namespaces: [],
     template_stack: [name],
   }
   let context = Context::new(root)
@@ -277,12 +278,15 @@ fn collect_blocks_into(
         collect_blocks_into(then_body, blocks)
         collect_blocks_into(else_body, blocks)
       }
-      ForBlock(_, _, body, else_body) => {
+      ForBlock(_, _, _, body, else_body) => {
         collect_blocks_into(body, blocks)
         collect_blocks_into(else_body, blocks)
       }
-      WithBlock(_, body) | MacroDef(_, _, body) | CallBlock(_, body) =>
-        collect_blocks_into(body, blocks)
+      WithBlock(_, body)
+      | Capture(_, _, body)
+      | Autoescape(_, body)
+      | MacroDef(_, _, body)
+      | CallBlock(_, body) => collect_blocks_into(body, blocks)
       _ => ()
     }
   }
@@ -309,25 +313,30 @@ fn render_engine_nodes(
         write_checked(output, rendered, state)
       }
       RawText(text) => write_checked(output, text, state)
-      Literal(_)
-      | ListLiteral(_)
-      | MapLiteral(_)
-      | Var(_)
-      | Unary(_, _)
-      | Binary(_, _, _)
-      | Conditional(_, _, _)
-      | Index(_, _)
-      | TestCall(_, _, _, _, _)
-      | FunctionCall(_)
-      | FilterChain(_, _) => {
-        let value = eval_engine_expr(node, context, state)
-        reject_undefined(value, state, "output")
-        write_checked(
-          output,
-          display_string(value, autoescape=state.options.autoescape),
-          state,
-        )
-      }
+      Output(expr, span) =>
+        try {
+          let value = eval_engine_expr(expr, context, state)
+          reject_undefined(value, state, "output")
+          write_checked(
+            output,
+            render_text(
+              value,
+              state.options.autoescape,
+              state.options.max_output_size,
+            ),
+            state,
+          )
+        } catch {
+          RenderError(message) =>
+            raise RenderError(
+              if message.contains(" (bytes ") {
+                message
+              } else {
+                message + span.location()
+              },
+            )
+          e => raise e
+        }
       IfBlock(condition, then_nodes, else_nodes) => {
         let condition_value = eval_engine_expr(condition, context, state)
         reject_undefined(condition_value, state, "condition")
@@ -341,38 +350,52 @@ fn render_engine_nodes(
           return flow
         }
       }
-      ForBlock(name, iterable, body, else_body) =>
-        match eval_engine_expr(iterable, context, state) {
-          ListValue(items) =>
-            if items.is_empty() {
-              let flow = render_nested_nodes(else_body, context, state, output)
-              if flow != Normal {
-                return flow
-              }
-            } else {
-              for index, item in items {
-                let loop_values : Map[String, Value] = Map([])
-                loop_values[name] = item
-                loop_values["loop"] = MapValue({
-                  "index": IntValue(index + 1),
-                  "index0": IntValue(index),
-                  "first": BoolValue(index == 0),
-                  "last": BoolValue(index == items.length() - 1),
-                  "length": IntValue(items.length()),
-                })
-                context.push_values(loop_values)
-                let flow = render_nested_nodes(body, context, state, output)
-                context.pop()
-                match flow {
-                  BreakFlow => break
-                  ContinueFlow => continue
-                  Normal => ()
-                }
-              }
-            }
-          _ => raise RenderError("for expects a list")
+      ForBlock(names, iterable, predicate, body, else_body) => {
+        let sequence = eval_engine_expr(iterable, context, state)
+        let all = iterable_items(sequence, state)
+        let items = match predicate {
+          None => all
+          Some(condition) =>
+            all.filter(item => {
+              context.push_values(loop_bindings(names, item, state))
+              let result = eval_engine_expr(condition, context, state)
+              context.pop()
+              reject_undefined(result, state, "loop condition")
+              is_truthy(result)
+            })
         }
-      IncludeNode(name, with_context) => {
+        if items.is_empty() {
+          let flow = render_nested_nodes(else_body, context, state, output)
+          if flow != Normal {
+            return flow
+          }
+        }
+        for index, item in items {
+          state.consume(1)
+          let scope = loop_bindings(names, item, state)
+          scope["loop"] = MapValue({
+            "index": IntValue(index + 1),
+            "index0": IntValue(index),
+            "revindex": IntValue(items.length() - index),
+            "revindex0": IntValue(items.length() - index - 1),
+            "first": BoolValue(index == 0),
+            "last": BoolValue(index == items.length() - 1),
+            "length": IntValue(items.length()),
+          })
+          let flow = render_scope(scope, body, context, state, output)
+          if flow == BreakFlow {
+            break
+          }
+        }
+      }
+      IncludeNode(name, with_context, optional) => {
+        if optional &&
+          !state.environment.sources.contains(name) &&
+          state.environment.loader.val is None &&
+          state.environment.versioned_loader.val is None {
+          validate_template_name(name)
+          continue
+        }
         if state.template_stack.length() >= state.options.max_include_depth {
           raise RenderError("Template include depth limit exceeded")
         }
@@ -394,6 +417,11 @@ fn render_engine_nodes(
         let nested : EngineState = {
           ..state,
           options: state.environment.options_for(name),
+          macros: if with_context {
+            state.macros.copy()
+          } else {
+            Map([])
+          },
           block_chains: included_chains,
           block_stack: [],
         }
@@ -442,14 +470,64 @@ fn render_engine_nodes(
       }
       SetStmt(name, value) =>
         context.set(name, eval_engine_expr(value, context, state))
+      SetAttribute(name, field, expr) => {
+        guard context.resolve({ parts: [name], }) is MapValue(ns) &&
+          state.namespaces.any(m => physical_equal(m, ns)) else {
+          raise RenderError("Attribute assignment requires a namespace")
+        }
+        let value = eval_engine_expr(expr, context, state)
+        check_assignment(value, ns, state)
+        ns[field] = value
+      }
+      Capture(name, calls, body) => {
+        let before = state.output_size
+        let buffer = RenderOutput::Buffered(StringBuilder())
+        let flow = render_scope(Map([]), body, context, state, buffer)
+        state.output_size = before
+        if flow != Normal {
+          return flow
+        }
+        let captured : Value = if state.options.autoescape {
+          SafeStr(buffer.to_string())
+        } else {
+          StrValue(buffer.to_string())
+        }
+        let result = apply_filters(captured, calls, context, state)
+        match name {
+          Some(key) => context.set(key, result)
+          None => {
+            reject_undefined(result, state, "filter block")
+            write_checked(
+              output,
+              render_text(
+                result,
+                state.options.autoescape,
+                state.options.max_output_size,
+              ),
+              state,
+            )
+          }
+        }
+      }
+      Autoescape(expr, body) => {
+        let flag = eval_engine_expr(expr, context, state)
+        reject_undefined(flag, state, "autoescape")
+        let previous = state.options
+        state.options = previous.with_autoescape(
+          previous.sandboxed || is_truthy(flag),
+        )
+        let flow = render_scope(Map([]), body, context, state, output)
+        state.options = previous
+        if flow != Normal {
+          return flow
+        }
+      }
       WithBlock(assignments, body) => {
         let scope : Map[String, Value] = Map([])
         for name, value in assignments {
           scope[name] = eval_engine_expr(value, context, state)
         }
-        context.push_values(scope)
-        let flow = render_nested_nodes(body, context, state, output)
-        context.pop()
+        let flow = render_scope(scope, body, context, state, output)
         if flow != Normal {
           return flow
         }
@@ -459,7 +537,8 @@ fn render_engine_nodes(
           name,
           params,
           body,
-          captured: context.snapshot(),
+          captured: context.scopes.copy(),
+          library: None,
         }
       CallBlock(call, body) => {
         let previous = state.macros.get("caller")
@@ -467,7 +546,8 @@ fn render_engine_nodes(
           name: "caller",
           params: [],
           body,
-          captured: context.snapshot(),
+          captured: context.scopes.copy(),
+          library: None,
         }
         let rendered = eval_engine_function(call, context, state)
         match previous {
@@ -476,7 +556,11 @@ fn render_engine_nodes(
         }
         write_checked(
           output,
-          display_string(rendered, autoescape=state.options.autoescape),
+          render_text(
+            rendered,
+            state.options.autoescape,
+            state.options.max_output_size,
+          ),
           state,
         )
       }
@@ -488,9 +572,27 @@ fn render_engine_nodes(
       Continue => return ContinueFlow
       ExtendsNode(_) =>
         raise RenderError("extends is only valid at template top level")
+      _ => raise RenderError("Expected a statement")
     }
   }
   Normal
+}
+
+///|
+fn render_scope(
+  scope : Map[String, Value],
+  nodes : Array[Expr],
+  context : Context,
+  state : EngineState,
+  output : RenderOutput,
+) -> Flow raise JinjaError {
+  let outer = state.macros
+  state.macros = outer.copy()
+  context.push_values(scope)
+  let flow = render_nested_nodes(nodes, context, state, output)
+  context.pop()
+  state.macros = outer
+  flow
 }
 
 ///|
@@ -509,7 +611,7 @@ fn render_nested_nodes(
 ///|
 fn render_block(
   name : String,
-  index : Int,
+  index : Int32,
   chain : Array[Array[Expr]],
   context : Context,
   state : EngineState,
@@ -518,8 +620,8 @@ fn render_block(
   if index >= chain.length() {
     return Normal
   }
-  state.block_stack.push({ name, index })
-  let flow = render_nested_nodes(chain[index], context, state, output)
+  state.block_stack.push({ name, index, })
+  let flow = render_scope(Map([]), chain[index], context, state, output)
   ignore(state.block_stack.pop())
   flow
 }
@@ -531,6 +633,18 @@ fn eval_engine_expr(
   state : EngineState,
 ) -> Value raise JinjaError {
   state.consume(1)
+  state.enter()
+  let value = eval_expression(expression, context, state)
+  state.leave()
+  value
+}
+
+///|
+fn eval_expression(
+  expression : Expr,
+  context : Context,
+  state : EngineState,
+) -> Value raise JinjaError {
   match expression {
     Literal(value) => value
     ListLiteral(expressions) =>
@@ -547,13 +661,13 @@ fn eval_engine_expr(
       }
       MapValue(values)
     }
-    Var(path) => context.resolve(path).unwrap_or(Undefined)
+    Var(path) => context.resolve(path)
     Unary(operator, operand) => {
       let value = eval_engine_expr(operand, context, state)
       reject_undefined(value, state, "unary expression")
       match (operator, value) {
         (UnOp::Not, value) => BoolValue(!is_truthy(value))
-        (UnOp::Neg, IntValue(number)) => IntValue(-number)
+        (UnOp::Neg, IntValue(number)) => number_value(-number.to_double())
         (UnOp::Neg, DoubleValue(number)) => DoubleValue(-number)
         (UnOp::Pos, IntValue(_) | DoubleValue(_) as number) => number
         _ => raise RenderError("Invalid unary operation")
@@ -575,8 +689,20 @@ fn eval_engine_expr(
       reject_undefined(rhs, state, "binary expression")
       if operator == BinOp::And || operator == BinOp::Or {
         rhs
+      } else if operator == Concat ||
+        (
+          operator == Add &&
+          lhs.as_string() is Some(_) &&
+          rhs.as_string() is Some(_)
+        ) {
+        join_values(
+          [lhs, rhs],
+          StrValue(""),
+          operator == Add || state.options.autoescape,
+          state.options.max_output_size,
+        )
       } else {
-        apply_binop(lhs, operator, rhs)
+        apply_binop(state, lhs, operator, rhs)
       }
     }
     Conditional(value, condition, fallback) => {
@@ -587,174 +713,107 @@ fn eval_engine_expr(
       } else {
         match fallback {
           Some(otherwise) => eval_engine_expr(otherwise, context, state)
-          None => Undefined
+          None => StrValue("")
         }
       }
     }
-    Index(base, index) => {
+    Index(base, key) =>
+      lookup(
+        eval_engine_expr(base, context, state),
+        eval_engine_expr(key, context, state),
+      )
+    Slice(base, start, stop, step) => {
       let value = eval_engine_expr(base, context, state)
-      let key = eval_engine_expr(index, context, state)
-      match (value, key) {
-        (ListValue(items), IntValue(position)) =>
-          if position < 0 || position >= items.length() {
-            Undefined
-          } else {
-            items[position]
-          }
-        (MapValue(entries), StrValue(name) | SafeStr(name)) =>
-          entries.get(name).unwrap_or(Undefined)
-        (StrValue(text) | SafeStr(text), IntValue(position)) => {
-          let chars = text.to_array()
-          if position < 0 || position >= chars.length() {
-            Undefined
-          } else {
-            StrValue(chars[position].to_string())
-          }
+      let bound = fn(expr : Expr?) -> Int32? raise JinjaError {
+        guard expr is Some(e) else { return None }
+        match eval_engine_expr(e, context, state) {
+          Null => None
+          IntValue(n) => Some(n)
+          _ => raise RenderError("Expected integer slice bound")
         }
-        _ => raise RenderError("Index expects a list, map, or string")
       }
+      slice_value(
+        value,
+        bound(start),
+        bound(stop),
+        bound(step).unwrap_or(1),
+        state,
+      )
     }
     TestCall(subject, name, negated, argument_exprs, keyword_exprs) => {
-      ensure_extension_allowed(state, name)
       let value = eval_engine_expr(subject, context, state)
       let arguments = eval_engine_arguments(argument_exprs, context, state)
       let keywords = eval_engine_keywords(keyword_exprs, context, state)
-      let isolate = state.environment.restricted_extensions.contains(name)
-      let passed = match state.environment.context_tests.get(name) {
-        Some(test_function) =>
-          match
-            test_function(
-              extension_context(state),
-              if isolate {
-                deep_clone_value(value)
-              } else {
-                value
-              },
-              if isolate {
-                arguments.map(deep_clone_value)
-              } else {
-                arguments
-              },
-              if isolate {
-                deep_clone_map(keywords)
-              } else {
-                keywords
-              },
-            ) {
-            Ok(result) => result
-            Err(message) => raise RenderError(message)
-          }
-        None =>
-          match state.environment.tests.get(name) {
-            Some(test_function) => {
-              if !keywords.is_empty() {
-                raise RenderError(
-                  "Test does not accept keyword arguments: " + name,
-                )
-              }
-              match
-                test_function(
-                  if isolate {
-                    deep_clone_value(value)
-                  } else {
-                    value
-                  },
-                  if isolate {
-                    arguments.map(deep_clone_value)
-                  } else {
-                    arguments
-                  },
-                ) {
-                Ok(result) => result
-                Err(message) => raise RenderError(message)
-              }
-            }
-            None => raise RenderError("Unknown test: " + name)
-          }
-      }
+      let passed = run_test(state, name, value, arguments, keywords)
       BoolValue(if negated { !passed } else { passed })
     }
     FunctionCall(call) => eval_engine_function(call, context, state)
-    FilterChain(base, calls) => {
-      let mut value = eval_engine_expr(base, context, state)
-      for call in calls {
-        ensure_extension_allowed(state, call.name)
-        let arguments = eval_engine_arguments(call.args, context, state)
-        let keywords = eval_engine_keywords(call.kwargs, context, state)
-        let isolate = state.environment.restricted_extensions.contains(
-          call.name,
-        )
-        value = match state.environment.context_filters.get(call.name) {
-          Some(filter) =>
-            match
-              filter(
-                extension_context(state),
-                if isolate {
-                  deep_clone_value(value)
-                } else {
-                  value
-                },
-                if isolate {
-                  arguments.map(deep_clone_value)
-                } else {
-                  arguments
-                },
-                if isolate {
-                  deep_clone_map(keywords)
-                } else {
-                  keywords
-                },
-              ) {
-              Ok(result) =>
-                if isolate {
-                  deep_clone_value(result)
-                } else {
-                  result
-                }
-              Err(message) => raise RenderError(message)
-            }
-          None =>
-            match state.environment.filters.get(call.name) {
-              Some(filter) => {
-                if !keywords.is_empty() {
-                  raise RenderError(
-                    "Filter does not accept keyword arguments: " + call.name,
-                  )
-                }
-                match
-                  filter(
-                    if isolate {
-                      deep_clone_value(value)
-                    } else {
-                      value
-                    },
-                    if isolate {
-                      arguments.map(deep_clone_value)
-                    } else {
-                      arguments
-                    },
-                  ) {
-                  Ok(result) =>
-                    if isolate {
-                      deep_clone_value(result)
-                    } else {
-                      result
-                    }
-                  Err(message) => raise RenderError(message)
-                }
-              }
-              None => raise RenderError("Unknown filter: " + call.name)
-            }
-        }
-      }
-      value
-    }
-    _ => {
-      let output = RenderOutput::Buffered(StringBuilder())
-      ignore(render_nested_nodes([expression], context, state, output))
-      StrValue(output.to_string())
-    }
+    FilterChain(base, calls) =>
+      apply_filters(
+        eval_engine_expr(base, context, state),
+        calls,
+        context,
+        state,
+      )
+    _ => raise RenderError("Expected an expression")
   }
+}
+
+///|
+fn apply_filters(
+  base : Value,
+  calls : Array[Call],
+  context : Context,
+  state : EngineState,
+) -> Value raise JinjaError {
+  let mut value = base
+  for call in calls {
+    let args = eval_engine_arguments(call.args, context, state)
+    let kwargs = eval_engine_keywords(call.kwargs, context, state)
+    value = run_filter(state, call.name, value, args, kwargs)
+  }
+  value
+}
+
+///|
+fn run_test(
+  state : EngineState,
+  name : String,
+  value : Value,
+  args : Array[Value],
+  kwargs : Map[String, Value],
+) -> Bool raise JinjaError {
+  ensure_extension_allowed(state, name, Test)
+  guard state.environment.tests.get(name) is Some(f) else {
+    raise RenderError("Unknown test: " + name)
+  }
+  f(state, value, args, kwargs)
+}
+
+///|
+fn run_filter(
+  state : EngineState,
+  name : String,
+  value : Value,
+  args : Array[Value],
+  kwargs : Map[String, Value],
+) -> Value raise JinjaError {
+  state.consume(1)
+  ensure_extension_allowed(state, name, Filter)
+  guard state.environment.filters.get(name) is Some(filter) else {
+    raise RenderError("Unknown filter: " + name)
+  }
+  if (name != "default" && name != "d" && name != "items") ||
+    state.environment.sandbox_permissions.contains((Filter, name)) {
+    reject_undefined(value, state, "filter " + name)
+  }
+  state.enter()
+  let result = filter(state, value, args, kwargs)
+  state.leave()
+  if result.as_string() is Some(text) {
+    check_text_size(text, state.options.max_output_size)
+  }
+  result
 }
 
 ///|
@@ -774,36 +833,24 @@ fn is_comparison_expression(expression : Expr) -> Bool {
 }
 
 ///|
-fn flatten_comparison(
-  expression : Expr,
-  operands : Array[Expr],
-  operators : Array[BinOp],
-) -> Unit {
-  match expression {
-    Binary(left, operator, right) if is_comparison(operator) => {
-      flatten_comparison(left, operands, operators)
-      operators.push(operator)
-      operands.push(right)
-    }
-    _ => operands.push(expression)
-  }
-}
-
-///|
 fn eval_comparison_chain(
   expression : Expr,
   context : Context,
   state : EngineState,
 ) -> Value raise JinjaError {
-  let operands : Array[Expr] = []
-  let operators : Array[BinOp] = []
-  flatten_comparison(expression, operands, operators)
-  let mut previous = eval_engine_expr(operands[0], context, state)
+  let mut first = expression
+  let rest = []
+  while first is Binary(left, op, right) && is_comparison(op) {
+    state.consume(1)
+    rest.push((op, right))
+    first = left
+  }
+  let mut previous = eval_engine_expr(first, context, state)
   reject_undefined(previous, state, "comparison")
-  for index, operator in operators {
-    let current = eval_engine_expr(operands[index + 1], context, state)
+  while rest.pop() is Some((operator, expr)) {
+    let current = eval_engine_expr(expr, context, state)
     reject_undefined(current, state, "comparison")
-    match apply_binop(previous, operator, current) {
+    match apply_binop(state, previous, operator, current) {
       BoolValue(true) => previous = current
       BoolValue(false) => return BoolValue(false)
       _ => raise RenderError("Comparison did not return a boolean")
@@ -855,27 +902,49 @@ fn extension_context(state : EngineState) -> ExtensionContext {
 fn ensure_extension_allowed(
   state : EngineState,
   name : String,
+  kind : ExtensionKind,
 ) -> Unit raise JinjaError {
   if state.options.sandboxed &&
-    (name == "safe" || state.environment.restricted_extensions.contains(name)) {
+    (
+      (kind == Filter && name == "safe") ||
+      state.environment.sandbox_permissions.get((kind, name)) == Some(false)
+    ) {
     raise RenderError("Extension is not allowed in sandbox mode: " + name)
   }
 }
 
 ///|
-fn deep_clone_map(values : Map[String, Value]) -> Map[String, Value] {
+fn deep_clone_map(
+  state : EngineState,
+  values : Map[String, Value],
+) -> Map[String, Value] raise JinjaError {
+  state.consume(values.length())
   let cloned : Map[String, Value] = Map([])
   for name, value in values {
-    cloned[name] = deep_clone_value(value)
+    cloned[name] = deep_clone_value(state, value)
   }
   cloned
 }
 
 ///|
-fn deep_clone_value(value : Value) -> Value {
+fn deep_clone_value(
+  state : EngineState,
+  value : Value,
+) -> Value raise JinjaError {
   match value {
-    ListValue(items) => ListValue(items.map(deep_clone_value))
-    MapValue(values) => MapValue(deep_clone_map(values))
+    ListValue(items) => {
+      state.enter()
+      state.consume(items.length())
+      let cloned = items.map(v => deep_clone_value(state, v))
+      state.leave()
+      ListValue(cloned)
+    }
+    MapValue(entries) => {
+      state.enter()
+      let cloned = deep_clone_map(state, entries)
+      state.leave()
+      MapValue(cloned)
+    }
     _ => value
   }
 }
@@ -900,8 +969,8 @@ fn eval_engine_function(
   state : EngineState,
 ) -> Value raise JinjaError {
   if call.name == "super" {
-    if !call.kwargs.is_empty() {
-      raise RenderError("super does not accept keyword arguments")
+    if !call.args.is_empty() || !call.kwargs.is_empty() {
+      raise RenderError("super does not accept arguments")
     }
     guard state.block_stack.last() is Some(frame) else {
       raise RenderError("super() can only be used inside a block")
@@ -938,50 +1007,24 @@ fn eval_engine_function(
       return invoke_macro(definition, arguments, keywords, state)
     None => ()
   }
-  ensure_extension_allowed(state, call.name)
-  let isolate = state.environment.restricted_extensions.contains(call.name)
-  match state.environment.context_functions.get(call.name) {
-    Some(function) =>
-      match
-        function(
-          extension_context(state),
-          if isolate {
-            arguments.map(deep_clone_value)
-          } else {
-            arguments
-          },
-          if isolate {
-            deep_clone_map(keywords)
-          } else {
-            keywords
-          },
-        ) {
-        Ok(value) => if isolate { deep_clone_value(value) } else { value }
-        Err(message) => raise RenderError(message)
-      }
-    None =>
-      match state.environment.functions.get(call.name) {
-        Some(function) => {
-          if !keywords.is_empty() {
-            raise RenderError(
-              "Function does not accept keyword arguments: " + call.name,
-            )
-          }
-          match
-            function(
-              if isolate {
-                arguments.map(deep_clone_value)
-              } else {
-                arguments
-              },
-            ) {
-            Ok(value) => if isolate { deep_clone_value(value) } else { value }
-            Err(message) => raise RenderError(message)
-          }
-        }
-        None => raise RenderError("Unknown function: " + call.name)
-      }
+  ensure_extension_allowed(state, call.name, Function)
+  if state.environment.functions.get(call.name) is Some(f) {
+    return f(state, arguments, keywords)
   }
+  let parts = call.name.split(".").map(s => s.to_owned()).to_array()
+  if parts.length() > 1 &&
+    parts.last() is Some("items" | "keys" | "values" as operation) {
+    ignore(parts.pop())
+    if !arguments.is_empty() || !keywords.is_empty() {
+      raise RenderError("Map methods take no arguments")
+    }
+    let receiver = context.resolve({ parts, })
+    if receiver is MapValue(entries) {
+      state.consume(entries.length())
+    }
+    return builtin_map_entries(receiver, operation)
+  }
+  raise RenderError("Unknown function: " + call.name)
 }
 
 ///|
@@ -992,10 +1035,16 @@ fn invoke_macro(
   state : EngineState,
 ) -> Value raise JinjaError {
   state.enter()
-  let scopes = definition.captured.map(scope => scope.copy())
-  if scopes.is_empty() {
-    scopes.push(Map([]))
+  let previous = state.macros
+  if definition.library is Some(index) {
+    state.macros = state.libraries[index].copy()
+    if previous.get("caller") is Some(caller) {
+      state.macros["caller"] = caller
+    }
+  } else {
+    state.macros = previous.copy()
   }
+  let scopes = definition.captured.copy()
   let context : Context = { scopes, }
   let parameters : Map[String, Value] = Map([])
   context.push_values(parameters)
@@ -1040,8 +1089,13 @@ fn invoke_macro(
   let output = RenderOutput::Buffered(StringBuilder())
   ignore(render_engine_nodes(definition.body, context, state, output))
   state.output_size = before_size
+  state.macros = previous
   state.leave()
-  SafeStr(output.to_string())
+  if state.options.autoescape {
+    SafeStr(output.to_string())
+  } else {
+    StrValue(output.to_string())
+  }
 }
 
 ///|
@@ -1053,35 +1107,49 @@ fn register_imported_macros(
 ) -> Unit raise JinjaError {
   state.enter()
   let template = state.environment.resolve_template(filename)
-  let found : Map[String, Bool] = Map([])
+  let index = state.libraries.length()
+  let library : Map[String, MacroDefinition] = Map([])
+  state.libraries.push(library)
+  let library_context = Context::new(Map([]))
+  let previous = state.macros
+  state.macros = library
   for node in template.body {
+    state.consume(1)
     match node {
-      MacroDef(name, params, body) => {
-        let should_import = match selected {
-          Some(names) => names.contains(name) && !name.has_prefix("_")
-          None => !name.has_prefix("_")
+      MacroDef(name, params, body) =>
+        library[name] = {
+          name,
+          params,
+          body,
+          captured: library_context.scopes.copy(),
+          library: Some(index),
         }
-        if should_import {
-          found[name] = true
-          let exported_name = match import_name {
-            Some(import_name) => import_name + "." + name
-            None => name
-          }
-          state.macros[exported_name] = {
-            name: exported_name,
-            params,
-            body,
-            captured: [Map([])],
-          }
-        }
-      }
+      SetStmt(name, expr) =>
+        library_context.set(
+          name,
+          eval_engine_expr(expr, library_context, state),
+        )
       _ => ()
     }
+  }
+  state.macros = previous
+  for name, definition in library {
+    if name.has_prefix("_") {
+      continue
+    }
+    if selected is Some(names) && !names.contains(name) {
+      continue
+    }
+    let exported = match import_name {
+      Some(prefix) => prefix + "." + name
+      None => name
+    }
+    state.macros[exported] = definition
   }
   match selected {
     Some(names) =>
       for name in names {
-        if !found.contains(name) {
+        if name.has_prefix("_") || !library.contains(name) {
           state.leave()
           raise RenderError(
             "Template '" + filename + "' does not export macro '" + name + "'",

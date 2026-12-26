@@ -6,11 +6,18 @@ MoonJinja 是面向 MoonBit 的运行时 Jinja 风格模板引擎。0.2 版本�
 `Environment` 统一管理模板、loader、缓存和扩展，直接接受任意 `ToJson` 数据，
 并支持 wasm、wasm-gc、JavaScript 与 native 后端。
 
+适合由应用维护模板、以 JSON 形式传入数据的项目。迁移现有 Jinja 模板前，请先核对
+[兼容矩阵](docs/COMPATIBILITY.md)，再逐模板比较输出。默认开启严格未定义变量检查，
+默认关闭 HTML 自动转义。
+
 ## 安装
 
 ```bash
 moon add ZSeanYves/moonjinja@0.2.1
 ```
+
+此命令安装 7 月发布的版本。[未发布修复](CHANGELOG.md)仅在当前源码中。
+使用 0.2.1 时，即使开启自动转义，也请避免将不可信数据替换进已标记安全的 HTML。
 
 在应用包的 `moon.pkg` 中导入：
 
@@ -64,8 +71,9 @@ let output = environment.render("page.html", { "message": "Ready" })
 ```
 
 loader 结果和解析后的模板都会缓存。替换 loader 时只失效 loader 加载的条目，
-不会删除 `add_template` 注册的模板；`reload_template` 刷新单个 loader 条目，
-`clear_cache` 清除全部解析缓存，容量设为 0 可关闭解析和 loader 源缓存。
+不会删除 `add_template` 注册的模板。`reload_template` 使单个条目失效。
+当前源码中，`clear_cache` 和 `set_options` 会清除解析缓存与 loader 结果，
+容量设为 0 可关闭这两种缓存。
 开发态可使用返回 `(source, version)` 的 `set_versioned_loader`；只有版本令牌变化时
 才重新编译。
 
@@ -97,10 +105,10 @@ environment.add_test("positive", (value, _) =>
 
 ## 支持的语法
 
-- 变量、点路径、索引、列表/映射字面量、真除法、`**`、`~`、比较链、
+- 变量、链式取值、负索引、切片、列表/映射字面量、真除法、`**`、`~`、比较链、
   保留操作数的 `and`/`or`、行内条件、`not`、`in` 和 `is` 测试。
-- `if`/`elif`/`else`、`for`/`else`、循环元数据、`break`、`continue`。
-- `set`、具有独立 scope 的 `with`、带/不带 context 的 include、raw 块。
+- `if`/`elif`/`else`、`for`/`else`、循环过滤和解包、循环元数据、`break`、`continue`。
+- `set` 赋值和捕获块、`namespace` 属性、`with`、`filter` 和 `autoescape` 块、静态 include、raw 块。
 - `macro`、默认参数、`call`/`caller`、`import`、`from import`。
 - 多级 `extends`、`block`、`super()` 和 `self.block()`。
 - `-` 空白标记，以及环境级 `trim_blocks`、`lstrip_blocks`。
@@ -108,25 +116,30 @@ environment.add_test("positive", (value, _) =>
 内置过滤器包括 `upper`、`lower`、`trim`、`split`、`safe`、`escape`
 （别名 `e`）、`length`、`default`、`join`、`replace`、`first`、`last`、
 `reverse`、`abs`、`string`、`capitalize`、`title`、`wordcount`、`sum`、
-`min`、`max`、`unique`、`sort`、`keys`、`values` 和 `items`；内置函数包括
+`min`、`max`、`unique`、`sort`、`keys`、`values`、`items`、`map`、`selectattr`、
+`rejectattr`、`select`、`reject`、`list`、`format` 和 `tojson`。内置函数包括
 `range`、`list`、`dict` 与 `namespace`。
 
 ## 安全与资源限制
 
-渲染 HTML 时应开启 autoescape。`escape` 会实际编码不安全文本并返回安全字符串；
-`safe` 只能用于可信 HTML。
+渲染 HTML 时应开启 autoescape。`escape` 会编码不安全文本并返回安全字符串。
+`safe` 只能用于可信 HTML。接受外部模板前请阅读[安全模型](docs/SECURITY.md)。
 
 `RenderOptions` 可以配置严格未定义变量、空白策略、fuel、解析/渲染/include 深度、
 UTF-8 输出/源码字节上限、有界缓存和 `range` 最大分配。模板名拒绝绝对路径、
 盘符路径和 `..`；include 与继承循环会被拒绝。
 
-`with_sandbox(true)` 会强制 autoescape、拒绝 `safe`，并默认禁止用户扩展；
-经过审计的扩展可用 `allow_extension_in_sandbox` 逐个放行。loader 和获准回调仍是
+`with_sandbox(true)` 会强制 autoescape、拒绝 `safe`，并默认禁止用户扩展。
+按种类放行可使用 `allow_filter_in_sandbox`、`allow_test_in_sandbox` 和
+`allow_function_in_sandbox`。loader 和获准回调仍是
 可信宿主代码，完全不可信模板还需要进程或容器隔离。
 
 `CompiledTemplate::render_to` 可把输出片段直接写入回调，不构造完整结果字符串。
 
 ## 验证
+
+当前源码使用 MoonBit 1.0.0-rc3 验证。Unicode 大小写和分词使用
+`moonbit-community/ucd@0.5.2`。Python 与 Rust 仅用于重新核对上游参考结果。
 
 ```bash
 moon fmt --check

@@ -1,0 +1,1853 @@
+{
+  "context": {
+    "person": {
+      "name": "Ada",
+      "city": "苏州"
+    },
+    "html": "<i>&",
+    "label": "a\"b'c",
+    "xs": [
+      3,
+      1,
+      2
+    ],
+    "names": [
+      "Bob",
+      "Ada",
+      "ada"
+    ],
+    "items": [
+      {
+        "name": "a",
+        "n": 2
+      },
+      {
+        "name": "b",
+        "n": 1
+      }
+    ],
+    "obj": {
+      "alpha": "A",
+      "beta": "B"
+    },
+    "zero": 0,
+    "nothing": null,
+    "large": 3000000000,
+    "emoji": "a😸b"
+  },
+  "templates": {
+    "base.j2": "<{% block body %}base{% endblock %}>",
+    "mid.j2": "{% extends 'base.j2' %}{% block body %}mid({{ super() }}){% endblock %}",
+    "part.j2": "[{{ who|default('guest') }}]{% set who='inner' %}",
+    "lib.j2": "{% macro msg(v) %}Hello {{ v }}{% endmacro %}",
+    "local.j2": "{% macro msg() %}local{% endmacro %}{{ msg() }}",
+    "glue.j2": "{% macro name() %}Ada{% endmacro %}{% macro hello() %}{{ name() }}!{% endmacro %}"
+  },
+  "unsupported": {
+    "filter": [
+      "attr",
+      "batch",
+      "center",
+      "dictsort",
+      "filesizeformat",
+      "float",
+      "groupby",
+      "indent",
+      "int",
+      "pprint",
+      "random",
+      "round",
+      "slice",
+      "striptags",
+      "truncate",
+      "urlencode",
+      "urlize",
+      "wordwrap",
+      "xmlattr"
+    ],
+    "test": ["callable"],
+    "function": [
+      "cycler",
+      "joiner",
+      "lipsum"
+    ]
+  },
+  "cases": [
+    {
+      "id": 1,
+      "group": "values",
+      "template": "{{ person.name }} / {{ person['city'] }}",
+      "autoescape": false,
+      "output": "Ada / 苏州"
+    },
+    {
+      "id": 2,
+      "group": "values",
+      "template": "{{ xs[0] }}",
+      "autoescape": false,
+      "output": "3"
+    },
+    {
+      "id": 3,
+      "group": "values",
+      "template": "{{ items[0].name }}",
+      "autoescape": false,
+      "output": "a"
+    },
+    {
+      "id": 4,
+      "group": "values",
+      "template": "{{ xs[-1] }}",
+      "autoescape": false,
+      "output": "2"
+    },
+    {
+      "id": 5,
+      "group": "values",
+      "template": "{{ emoji[1] }}|{{ emoji|length }}",
+      "autoescape": false,
+      "output": "😸|3"
+    },
+    {
+      "id": 6,
+      "group": "values",
+      "template": "{{ emoji[-1] }}",
+      "autoescape": false,
+      "output": "b"
+    },
+    {
+      "id": 7,
+      "group": "values",
+      "template": "{{ obj.alpha }}",
+      "autoescape": false,
+      "output": "A"
+    },
+    {
+      "id": 8,
+      "group": "values",
+      "template": "{{ obj['beta'] }}",
+      "autoescape": false,
+      "output": "B"
+    },
+    {
+      "id": 9,
+      "group": "values",
+      "template": "{{ 7 / 2 }}|{{ -7 // 2 }}|{{ -7 % 2 }}",
+      "autoescape": false,
+      "output": "3.5|-4|1"
+    },
+    {
+      "id": 10,
+      "group": "values",
+      "template": "{{ 2 ** 3 ** 2 }}",
+      "autoescape": false,
+      "output": "64"
+    },
+    {
+      "id": 11,
+      "group": "values",
+      "template": "{{ 'n=' ~ 42 }}",
+      "autoescape": false,
+      "output": "n=42"
+    },
+    {
+      "id": 12,
+      "group": "values",
+      "template": "{{ '' or 'n' }}|{{ 'a' and 9 }}",
+      "autoescape": false,
+      "output": "n|9"
+    },
+    {
+      "id": 13,
+      "group": "values",
+      "template": "{{ 'yes' if 1 < 2 < 3 else 'no' }}",
+      "autoescape": false,
+      "output": "yes"
+    },
+    {
+      "id": 14,
+      "group": "values",
+      "template": "{{ 'yes' if not 1 == 2 else 'no' }}",
+      "autoescape": false,
+      "output": "yes"
+    },
+    {
+      "id": 15,
+      "group": "values",
+      "template": "{{ 'yes' if 2 in xs else 'no' }}",
+      "autoescape": false,
+      "output": "yes"
+    },
+    {
+      "id": 16,
+      "group": "values",
+      "template": "{{ 42 if false }}",
+      "autoescape": false,
+      "output": ""
+    },
+    {
+      "id": 17,
+      "group": "values",
+      "template": "{{ 'ok' if 'a' < 'b' else 'no' }}",
+      "autoescape": false,
+      "output": "ok"
+    },
+    {
+      "id": 18,
+      "group": "values",
+      "template": "{{ 'ok' if 1 != '1' else 'no' }}",
+      "autoescape": false,
+      "output": "ok"
+    },
+    {
+      "id": 19,
+      "group": "values",
+      "template": "{{ 2 + 3 * 4 }}",
+      "autoescape": false,
+      "output": "14"
+    },
+    {
+      "id": 20,
+      "group": "values",
+      "template": "{{ 4 / 2 }}",
+      "autoescape": false,
+      "output": "2.0"
+    },
+    {
+      "id": 21,
+      "group": "values",
+      "template": "{{ true }}|{{ false }}",
+      "autoescape": false,
+      "output": "True|False"
+    },
+    {
+      "id": 22,
+      "group": "values",
+      "template": "{{ nothing }}",
+      "autoescape": false,
+      "output": "None"
+    },
+    {
+      "id": 23,
+      "group": "values",
+      "template": "{{ xs }}",
+      "autoescape": false,
+      "output": "[3, 1, 2]"
+    },
+    {
+      "id": 24,
+      "group": "values",
+      "template": "{{ obj }}",
+      "autoescape": false,
+      "output": "{'alpha': 'A', 'beta': 'B'}"
+    },
+    {
+      "id": 25,
+      "group": "values",
+      "template": "{{ large }}",
+      "autoescape": false,
+      "output": "3000000000"
+    },
+    {
+      "id": 26,
+      "group": "values",
+      "template": "{{ 2000000000 + 1000000000 }}",
+      "autoescape": false,
+      "output": "3000000000"
+    },
+    {
+      "id": 27,
+      "group": "values",
+      "template": "{{ 0.5 + 2 }}",
+      "autoescape": false,
+      "output": "2.5"
+    },
+    {
+      "id": 28,
+      "group": "undefined-errors",
+      "template": "{{ missing|default('anon') }}",
+      "autoescape": false,
+      "output": "anon"
+    },
+    {
+      "id": 29,
+      "group": "undefined-errors",
+      "template": "{{ ''|default('anon',true) }}",
+      "autoescape": false,
+      "output": "anon"
+    },
+    {
+      "id": 30,
+      "group": "undefined-errors",
+      "template": "{{ nothing|default('x') }}",
+      "autoescape": false,
+      "output": "None"
+    },
+    {
+      "id": 31,
+      "group": "undefined-errors",
+      "template": "{% if missing is defined %}Y{% else %}N{% endif %}",
+      "autoescape": false,
+      "output": "N"
+    },
+    {
+      "id": 32,
+      "group": "undefined-errors",
+      "template": "{{ missing|default('x')|upper }}",
+      "autoescape": false,
+      "output": "X"
+    },
+    {
+      "id": 33,
+      "group": "undefined-errors",
+      "template": "{% if missing %}yes{% endif %}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 34,
+      "group": "undefined-errors",
+      "template": "{{ missing }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 35,
+      "group": "undefined-errors",
+      "template": "{{ missing|string }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 36,
+      "group": "undefined-errors",
+      "template": "{{ missing|escape }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 37,
+      "group": "undefined-errors",
+      "template": "{{ missing.child|default('x') }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 38,
+      "group": "undefined-errors",
+      "template": "{{ 2/0 }}",
+      "autoescape": false,
+      "error": "ZeroDivisionError"
+    },
+    {
+      "id": 39,
+      "group": "undefined-errors",
+      "template": "{{ 2 % 0 }}",
+      "autoescape": false,
+      "error": "ZeroDivisionError"
+    },
+    {
+      "id": 40,
+      "group": "undefined-errors",
+      "template": "{% if true %}unfinished",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 41,
+      "group": "undefined-errors",
+      "template": "{% else %}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 42,
+      "group": "undefined-errors",
+      "template": "{{ missing|unknown }}",
+      "autoescape": false,
+      "error": "TemplateAssertionError"
+    },
+    {
+      "id": 43,
+      "group": "templates",
+      "template": "{% for x in xs %}{{ loop.index }}:{{ x }}{% if not loop.last %},{% endif %}{% endfor %}",
+      "autoescape": false,
+      "output": "1:3,2:1,3:2"
+    },
+    {
+      "id": 44,
+      "group": "templates",
+      "template": "{% for x in [] %}X{% else %}empty{% endfor %}",
+      "autoescape": false,
+      "output": "empty"
+    },
+    {
+      "id": 45,
+      "group": "templates",
+      "template": "{% for x in range(4,0,-1) %}{{ x }}{% endfor %}",
+      "autoescape": false,
+      "output": "4321"
+    },
+    {
+      "id": 46,
+      "group": "templates",
+      "template": "{% for x in xs %}{{ loop.revindex }}{% endfor %}",
+      "autoescape": false,
+      "output": "321"
+    },
+    {
+      "id": 47,
+      "group": "templates",
+      "template": "{% for x in obj %}{{ x }}{% endfor %}",
+      "autoescape": false,
+      "output": "alphabeta"
+    },
+    {
+      "id": 48,
+      "group": "templates",
+      "template": "{% for x in emoji %}[{{ x }}]{% endfor %}",
+      "autoescape": false,
+      "output": "[a][😸][b]"
+    },
+    {
+      "id": 49,
+      "group": "templates",
+      "template": "{% set n=0 %}{% for x in xs %}{% set n=x %}{% endfor %}{{ n }}",
+      "autoescape": false,
+      "output": "0"
+    },
+    {
+      "id": 50,
+      "group": "templates",
+      "template": "{% if zero %}A{% elif 1 %}B{% else %}C{% endif %}",
+      "autoescape": false,
+      "output": "B"
+    },
+    {
+      "id": 51,
+      "group": "templates",
+      "template": "{% with x='inner' %}{{ x }}{% endwith %}{{ x|default('outer') }}",
+      "autoescape": false,
+      "output": "innerouter"
+    },
+    {
+      "id": 52,
+      "group": "templates",
+      "template": " A  {{- 'B' -}}  C ",
+      "autoescape": false,
+      "output": " ABC "
+    },
+    {
+      "id": 53,
+      "group": "templates",
+      "template": " A  {#- gone -#} C ",
+      "autoescape": false,
+      "output": " AC "
+    },
+    {
+      "id": 54,
+      "group": "templates",
+      "template": "{% raw %}{{ x }}{% endraw %}",
+      "autoescape": false,
+      "output": "{{ x }}"
+    },
+    {
+      "id": 55,
+      "group": "templates",
+      "template": "{% macro hi(n='a') %}<b>{{ n }}</b>{% endmacro %}{{ hi(n='Ada') }}",
+      "autoescape": false,
+      "output": "<b>Ada</b>"
+    },
+    {
+      "id": 56,
+      "group": "templates",
+      "template": "{% macro box() %}[{{ caller() }}]{% endmacro %}{% call box() %}ok{% endcall %}",
+      "autoescape": false,
+      "output": "[ok]"
+    },
+    {
+      "id": 57,
+      "group": "templates",
+      "template": "{% extends 'mid.j2' %}{% block body %}child({{ super() }}){% endblock %}",
+      "autoescape": false,
+      "output": "<child(mid(base))>"
+    },
+    {
+      "id": 58,
+      "group": "templates",
+      "template": "{% extends 'base.j2' %}{% set n='X' %}{% block body %}{{ n }}{% endblock %}",
+      "autoescape": false,
+      "output": "<X>"
+    },
+    {
+      "id": 59,
+      "group": "templates",
+      "template": "{% set who='outer' %}{% include 'part.j2' %}{{ who }}",
+      "autoescape": false,
+      "output": "[outer]outer"
+    },
+    {
+      "id": 60,
+      "group": "templates",
+      "template": "{% set who='outer' %}{% include 'part.j2' without context %}",
+      "autoescape": false,
+      "output": "[guest]"
+    },
+    {
+      "id": 61,
+      "group": "templates",
+      "template": "{% import 'lib.j2' as lib %}{{ lib.msg('Ada') }}",
+      "autoescape": false,
+      "output": "Hello Ada"
+    },
+    {
+      "id": 62,
+      "group": "templates",
+      "template": "{% from 'lib.j2' import msg %}{{ msg('Ada') }}",
+      "autoescape": false,
+      "output": "Hello Ada"
+    },
+    {
+      "id": 63,
+      "group": "templates",
+      "template": "{% import 'glue.j2' as lib %}{{ lib.hello() }}",
+      "autoescape": false,
+      "output": "Ada!"
+    },
+    {
+      "id": 64,
+      "group": "templates",
+      "template": "{% macro msg() %}outer{% endmacro %}{% include 'local.j2' %}{{ msg() }}",
+      "autoescape": false,
+      "output": "localouter"
+    },
+    {
+      "id": 65,
+      "group": "templates",
+      "template": "{% macro m() %}{{ x }}{% endmacro %}{% set x='late' %}{{ m() }}",
+      "autoescape": false,
+      "output": "late"
+    },
+    {
+      "id": 66,
+      "group": "filters",
+      "template": "{{ ' Ab '|trim|lower|upper }}",
+      "autoescape": false,
+      "output": "AB"
+    },
+    {
+      "id": 67,
+      "group": "filters",
+      "template": "{{ 'ABC xyz'|capitalize }}",
+      "autoescape": false,
+      "output": "Abc xyz"
+    },
+    {
+      "id": 68,
+      "group": "filters",
+      "template": "{{ 'ab-cd ef'|title }}",
+      "autoescape": false,
+      "output": "Ab-Cd Ef"
+    },
+    {
+      "id": 69,
+      "group": "filters",
+      "template": "{{ 'hello,world'|wordcount }}",
+      "autoescape": false,
+      "output": "2"
+    },
+    {
+      "id": 70,
+      "group": "filters",
+      "template": "{{ 'banana'|replace('a','A',1) }}",
+      "autoescape": false,
+      "output": "bAnana"
+    },
+    {
+      "id": 71,
+      "group": "filters",
+      "template": "{{ xs|sort|join(',') }}",
+      "autoescape": false,
+      "output": "1,2,3"
+    },
+    {
+      "id": 72,
+      "group": "filters",
+      "template": "{{ xs|sort(true)|join(',') }}",
+      "autoescape": false,
+      "output": "3,2,1"
+    },
+    {
+      "id": 73,
+      "group": "filters",
+      "template": "{{ names|sort|join(',') }}",
+      "autoescape": false,
+      "output": "Ada,ada,Bob"
+    },
+    {
+      "id": 74,
+      "group": "filters",
+      "template": "{{ names|unique|join(',') }}",
+      "autoescape": false,
+      "output": "Bob,Ada"
+    },
+    {
+      "id": 75,
+      "group": "filters",
+      "template": "{{ xs|sum }}:{{ xs|min }}:{{ xs|max }}",
+      "autoescape": false,
+      "output": "6:1:3"
+    },
+    {
+      "id": 76,
+      "group": "filters",
+      "template": "{{ items|sum(attribute='n') }}",
+      "autoescape": false,
+      "output": "3"
+    },
+    {
+      "id": 77,
+      "group": "filters",
+      "template": "{{ items|join(',',attribute='name') }}",
+      "autoescape": false,
+      "output": "a,b"
+    },
+    {
+      "id": 78,
+      "group": "filters",
+      "template": "{{ xs|first }}{{ xs|last }}",
+      "autoescape": false,
+      "output": "32"
+    },
+    {
+      "id": 79,
+      "group": "filters",
+      "template": "{{ xs|reverse|join(':') }}",
+      "autoescape": false,
+      "output": "2:1:3"
+    },
+    {
+      "id": 80,
+      "group": "filters",
+      "template": "{{ '😸a'|reverse }}",
+      "autoescape": false,
+      "output": "a😸"
+    },
+    {
+      "id": 81,
+      "group": "filters",
+      "template": "{{ []|first|default('none') }}",
+      "autoescape": false,
+      "output": "none"
+    },
+    {
+      "id": 82,
+      "group": "filters",
+      "template": "{{ -5|abs }}",
+      "autoescape": false,
+      "output": "5"
+    },
+    {
+      "id": 83,
+      "group": "filters",
+      "template": "{{ 2 if 2 is even else 0 }}",
+      "autoescape": false,
+      "output": "2"
+    },
+    {
+      "id": 84,
+      "group": "filters",
+      "template": "{{ 'yes' if nothing is none else 'no' }}",
+      "autoescape": false,
+      "output": "yes"
+    },
+    {
+      "id": 85,
+      "group": "filters",
+      "template": "{{ dict(a=1)['a'] }}",
+      "autoescape": false,
+      "output": "1"
+    },
+    {
+      "id": 86,
+      "group": "html",
+      "template": "{{ html }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;"
+    },
+    {
+      "id": 87,
+      "group": "html",
+      "template": "{{ label }}",
+      "autoescape": true,
+      "output": "a&#34;b&#39;c"
+    },
+    {
+      "id": 88,
+      "group": "html",
+      "template": "{{ html|e }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;"
+    },
+    {
+      "id": 89,
+      "group": "html",
+      "template": "{{ html|e|e }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;"
+    },
+    {
+      "id": 90,
+      "group": "html",
+      "template": "{{ html|safe }}",
+      "autoescape": true,
+      "output": "<i>&"
+    },
+    {
+      "id": 91,
+      "group": "html",
+      "template": "{{ ('<b>'|safe) ~ html }}",
+      "autoescape": true,
+      "output": "<b>&lt;i&gt;&amp;"
+    },
+    {
+      "id": 92,
+      "group": "html",
+      "template": "{{ ['<b>'|safe,html]|join(',') }}",
+      "autoescape": true,
+      "output": "<b>,&lt;i&gt;&amp;"
+    },
+    {
+      "id": 93,
+      "group": "html",
+      "template": "{{ '<b>NAME</b>'|safe|replace('NAME', html) }}",
+      "autoescape": true,
+      "output": "<b>&lt;i&gt;&amp;</b>"
+    },
+    {
+      "id": 94,
+      "group": "html",
+      "template": "{% macro m(v) %}<b>{{ v }}</b>{% endmacro %}{{ m(html) }}",
+      "autoescape": true,
+      "output": "<b>&lt;i&gt;&amp;</b>"
+    },
+    {
+      "id": 95,
+      "group": "html",
+      "template": "{{ html|upper }}",
+      "autoescape": true,
+      "output": "&lt;I&gt;&amp;"
+    },
+    {
+      "id": 96,
+      "group": "html",
+      "template": "{{ html|e|upper }}",
+      "autoescape": true,
+      "output": "&LT;I&GT;&AMP;"
+    },
+    {
+      "id": 97,
+      "group": "additional",
+      "template": "{{ xs[1:]|join(',') }}",
+      "autoescape": false,
+      "output": "1,2"
+    },
+    {
+      "id": 98,
+      "group": "additional",
+      "template": "{% for k,v in obj.items() %}{{ k }}{{ v }}{% endfor %}",
+      "autoescape": false,
+      "output": "alphaAbetaB"
+    },
+    {
+      "id": 99,
+      "group": "additional",
+      "template": "{% for x in xs if x>1 %}{{ x }}{% endfor %}",
+      "autoescape": false,
+      "output": "32"
+    },
+    {
+      "id": 100,
+      "group": "additional",
+      "template": "{% set ns=namespace(total=0) %}{% for x in xs %}{% set ns.total=ns.total+x %}{% endfor %}{{ ns.total }}",
+      "autoescape": false,
+      "output": "6"
+    },
+    {
+      "id": 101,
+      "group": "additional",
+      "template": "{{ items|map(attribute='name')|join(',') }}",
+      "autoescape": false,
+      "output": "a,b"
+    },
+    {
+      "id": 102,
+      "group": "additional",
+      "template": "{{ items|selectattr('n','equalto',1)|list|length }}",
+      "autoescape": false,
+      "output": "1"
+    },
+    {
+      "id": 103,
+      "group": "additional",
+      "template": "{{ person|tojson }}",
+      "autoescape": false,
+      "output": "{\"city\": \"\\u82cf\\u5dde\", \"name\": \"Ada\"}"
+    },
+    {
+      "id": 104,
+      "group": "additional",
+      "template": "{% include 'absent.j2' ignore missing %}",
+      "autoescape": false,
+      "output": ""
+    },
+    {
+      "id": 105,
+      "group": "additional",
+      "template": "{% set x %}hello{% endset %}{{ x }}",
+      "autoescape": false,
+      "output": "hello"
+    },
+    {
+      "id": 106,
+      "group": "additional",
+      "template": "{% filter upper %}abc{% endfilter %}",
+      "autoescape": false,
+      "output": "ABC"
+    },
+    {
+      "id": 107,
+      "group": "additional",
+      "template": "{% autoescape true %}{{ html }}{% endautoescape %}",
+      "autoescape": false,
+      "output": "&lt;i&gt;&amp;"
+    },
+    {
+      "id": 108,
+      "group": "additional",
+      "template": "{{ '%02d'|format(7) }}",
+      "autoescape": false,
+      "output": "07"
+    },
+    {
+      "id": 109,
+      "group": "filter",
+      "template": "{{ (-4)|abs }}",
+      "autoescape": false,
+      "spelling": "abs",
+      "output": "4"
+    },
+    {
+      "id": 110,
+      "group": "filter",
+      "template": "{{ 'ABC def'|capitalize }}",
+      "autoescape": false,
+      "spelling": "capitalize",
+      "output": "Abc def"
+    },
+    {
+      "id": 111,
+      "group": "filter",
+      "template": "{{ items|count }}",
+      "autoescape": false,
+      "spelling": "count",
+      "output": "2"
+    },
+    {
+      "id": 112,
+      "group": "filter",
+      "template": "{{ missing|d(default_value='x',boolean=true) }}",
+      "autoescape": false,
+      "spelling": "d",
+      "output": "x"
+    },
+    {
+      "id": 113,
+      "group": "filter",
+      "template": "{{ zero|default(default_value='y',boolean=true) }}",
+      "autoescape": false,
+      "spelling": "default",
+      "output": "y"
+    },
+    {
+      "id": 114,
+      "group": "filter",
+      "template": "{{ html|e }}",
+      "autoescape": false,
+      "spelling": "e",
+      "output": "&lt;i&gt;&amp;"
+    },
+    {
+      "id": 115,
+      "group": "filter",
+      "template": "{{ label|escape }}",
+      "autoescape": false,
+      "spelling": "escape",
+      "output": "a&#34;b&#39;c"
+    },
+    {
+      "id": 116,
+      "group": "filter",
+      "template": "{{ xs|first }}",
+      "autoescape": false,
+      "spelling": "first",
+      "output": "3"
+    },
+    {
+      "id": 117,
+      "group": "filter",
+      "template": "{{ html|safe|forceescape }}",
+      "autoescape": false,
+      "spelling": "forceescape",
+      "output": "&lt;i&gt;&amp;"
+    },
+    {
+      "id": 118,
+      "group": "filter",
+      "template": "{{ '%02d:%s'|format(4,'AM') }}",
+      "autoescape": false,
+      "spelling": "format",
+      "output": "04:AM"
+    },
+    {
+      "id": 119,
+      "group": "filter",
+      "template": "{{ obj|items|list|length }}",
+      "autoescape": false,
+      "spelling": "items",
+      "output": "2"
+    },
+    {
+      "id": 120,
+      "group": "filter",
+      "template": "{{ items|join(d=',',attribute='name') }}",
+      "autoescape": false,
+      "spelling": "join",
+      "output": "a,b"
+    },
+    {
+      "id": 121,
+      "group": "filter",
+      "template": "{{ xs|last }}",
+      "autoescape": false,
+      "spelling": "last",
+      "output": "2"
+    },
+    {
+      "id": 122,
+      "group": "filter",
+      "template": "{{ emoji|length }}",
+      "autoescape": false,
+      "spelling": "length",
+      "output": "3"
+    },
+    {
+      "id": 123,
+      "group": "filter",
+      "template": "{{ emoji|list }}",
+      "autoescape": false,
+      "spelling": "list",
+      "output": "['a', '😸', 'b']"
+    },
+    {
+      "id": 124,
+      "group": "filter",
+      "template": "{{ 'ABC'|lower }}",
+      "autoescape": false,
+      "spelling": "lower",
+      "output": "abc"
+    },
+    {
+      "id": 125,
+      "group": "filter",
+      "template": "{{ items|map(attribute='discount',default=3)|list }}",
+      "autoescape": false,
+      "spelling": "map",
+      "output": "[3, 3]"
+    },
+    {
+      "id": 126,
+      "group": "filter",
+      "template": "{{ items|max(case_sensitive=false,attribute='n') }}",
+      "autoescape": false,
+      "spelling": "max",
+      "output": "{'name': 'a', 'n': 2}"
+    },
+    {
+      "id": 127,
+      "group": "filter",
+      "template": "{{ items|min(case_sensitive=true,attribute='name') }}",
+      "autoescape": false,
+      "spelling": "min",
+      "output": "{'name': 'a', 'n': 2}"
+    },
+    {
+      "id": 128,
+      "group": "filter",
+      "template": "{{ xs|reject('odd')|list }}",
+      "autoescape": false,
+      "spelling": "reject",
+      "output": "[2]"
+    },
+    {
+      "id": 129,
+      "group": "filter",
+      "template": "{{ items|rejectattr('n','equalto',1)|list }}",
+      "autoescape": false,
+      "spelling": "rejectattr",
+      "output": "[{'name': 'a', 'n': 2}]"
+    },
+    {
+      "id": 130,
+      "group": "filter",
+      "template": "{{ 'abcabc'|replace(old='b',new='X',count=1) }}",
+      "autoescape": false,
+      "spelling": "replace",
+      "output": "aXcabc"
+    },
+    {
+      "id": 131,
+      "group": "filter",
+      "template": "{{ emoji|reverse }}",
+      "autoescape": false,
+      "spelling": "reverse",
+      "output": "b😸a"
+    },
+    {
+      "id": 132,
+      "group": "filter",
+      "template": "{{ html|safe }}",
+      "autoescape": false,
+      "spelling": "safe",
+      "output": "<i>&"
+    },
+    {
+      "id": 133,
+      "group": "filter",
+      "template": "{{ xs|select('gt',1)|list }}",
+      "autoescape": false,
+      "spelling": "select",
+      "output": "[3, 2]"
+    },
+    {
+      "id": 134,
+      "group": "filter",
+      "template": "{{ items|selectattr('name','defined')|list }}",
+      "autoescape": false,
+      "spelling": "selectattr",
+      "output": "[{'name': 'a', 'n': 2}, {'name': 'b', 'n': 1}]"
+    },
+    {
+      "id": 135,
+      "group": "filter",
+      "template": "{{ items|sort(reverse=true,case_sensitive=true,attribute='name') }}",
+      "autoescape": false,
+      "spelling": "sort",
+      "output": "[{'name': 'b', 'n': 1}, {'name': 'a', 'n': 2}]"
+    },
+    {
+      "id": 136,
+      "group": "filter",
+      "template": "{{ true|string }}",
+      "autoescape": false,
+      "spelling": "string",
+      "output": "True"
+    },
+    {
+      "id": 137,
+      "group": "filter",
+      "template": "{{ items|sum(attribute='n',start=7) }}",
+      "autoescape": false,
+      "spelling": "sum",
+      "output": "10"
+    },
+    {
+      "id": 138,
+      "group": "filter",
+      "template": "{{ 'hello-world'|title }}",
+      "autoescape": false,
+      "spelling": "title",
+      "output": "Hello-World"
+    },
+    {
+      "id": 139,
+      "group": "filter",
+      "template": "{{ 'xxyxx'|trim(chars='x') }}",
+      "autoescape": false,
+      "spelling": "trim",
+      "output": "y"
+    },
+    {
+      "id": 140,
+      "group": "filter",
+      "template": "{{ items|unique(case_sensitive=true,attribute='name')|list }}",
+      "autoescape": false,
+      "spelling": "unique",
+      "output": "[{'name': 'a', 'n': 2}, {'name': 'b', 'n': 1}]"
+    },
+    {
+      "id": 141,
+      "group": "filter",
+      "template": "{{ 'Ada'|upper }}",
+      "autoescape": false,
+      "spelling": "upper",
+      "output": "ADA"
+    },
+    {
+      "id": 142,
+      "group": "filter",
+      "template": "{{ 'a, b.c 2_3'|wordcount }}",
+      "autoescape": false,
+      "spelling": "wordcount",
+      "output": "4"
+    },
+    {
+      "id": 143,
+      "group": "filter",
+      "template": "{{ person|tojson(indent=2) }}",
+      "autoescape": false,
+      "spelling": "tojson",
+      "output": "{\n  \"city\": \"\\u82cf\\u5dde\",\n  \"name\": \"Ada\"\n}"
+    },
+    {
+      "id": 144,
+      "group": "test",
+      "template": "{{ 1 is odd }}",
+      "autoescape": false,
+      "spelling": "odd",
+      "output": "True"
+    },
+    {
+      "id": 145,
+      "group": "test",
+      "template": "{{ 2 is even }}",
+      "autoescape": false,
+      "spelling": "even",
+      "output": "True"
+    },
+    {
+      "id": 146,
+      "group": "test",
+      "template": "{{ xs is defined }}",
+      "autoescape": false,
+      "spelling": "defined",
+      "output": "True"
+    },
+    {
+      "id": 147,
+      "group": "test",
+      "template": "{{ bad is undefined }}",
+      "autoescape": false,
+      "spelling": "undefined",
+      "output": "True"
+    },
+    {
+      "id": 148,
+      "group": "test",
+      "template": "{{ 'upper' is filter }}",
+      "autoescape": false,
+      "spelling": "filter",
+      "output": "True"
+    },
+    {
+      "id": 149,
+      "group": "test",
+      "template": "{{ 'even' is test }}",
+      "autoescape": false,
+      "spelling": "test",
+      "output": "True"
+    },
+    {
+      "id": 150,
+      "group": "test",
+      "template": "{{ None is none }}",
+      "autoescape": false,
+      "spelling": "none",
+      "output": "True"
+    },
+    {
+      "id": 151,
+      "group": "test",
+      "template": "{{ false is boolean }}",
+      "autoescape": false,
+      "spelling": "boolean",
+      "output": "True"
+    },
+    {
+      "id": 152,
+      "group": "test",
+      "template": "{{ true is true }}",
+      "autoescape": false,
+      "spelling": "true",
+      "output": "True"
+    },
+    {
+      "id": 153,
+      "group": "test",
+      "template": "{{ false is false }}",
+      "autoescape": false,
+      "spelling": "false",
+      "output": "True"
+    },
+    {
+      "id": 154,
+      "group": "test",
+      "template": "{{ 3 is integer }}",
+      "autoescape": false,
+      "spelling": "integer",
+      "output": "True"
+    },
+    {
+      "id": 155,
+      "group": "test",
+      "template": "{{ 3.0 is float }}",
+      "autoescape": false,
+      "spelling": "float",
+      "output": "True"
+    },
+    {
+      "id": 156,
+      "group": "test",
+      "template": "{{ 'aa' is string }}",
+      "autoescape": false,
+      "spelling": "string",
+      "output": "True"
+    },
+    {
+      "id": 157,
+      "group": "test",
+      "template": "{{ obj is mapping }}",
+      "autoescape": false,
+      "spelling": "mapping",
+      "output": "True"
+    },
+    {
+      "id": 158,
+      "group": "test",
+      "template": "{{ True is number }}",
+      "autoescape": false,
+      "spelling": "number",
+      "output": "True"
+    },
+    {
+      "id": 159,
+      "group": "test",
+      "template": "{{ obj is sequence }}",
+      "autoescape": false,
+      "spelling": "sequence",
+      "output": "True"
+    },
+    {
+      "id": 160,
+      "group": "test",
+      "template": "{{ xs is iterable }}",
+      "autoescape": false,
+      "spelling": "iterable",
+      "output": "True"
+    },
+    {
+      "id": 161,
+      "group": "test",
+      "template": "{{ html|e is escaped }}",
+      "autoescape": false,
+      "spelling": "escaped",
+      "output": "True"
+    },
+    {
+      "id": 162,
+      "group": "test",
+      "template": "{{ 'a' is lower }}",
+      "autoescape": false,
+      "spelling": "lower",
+      "output": "True"
+    },
+    {
+      "id": 163,
+      "group": "test",
+      "template": "{{ 'A' is upper }}",
+      "autoescape": false,
+      "spelling": "upper",
+      "output": "True"
+    },
+    {
+      "id": 164,
+      "group": "test",
+      "template": "{{ false is sameas(other=false) }}",
+      "autoescape": false,
+      "spelling": "sameas",
+      "output": "True"
+    },
+    {
+      "id": 165,
+      "group": "test",
+      "template": "{{ 1 is in(seq=xs) }}",
+      "autoescape": false,
+      "spelling": "in",
+      "output": "True"
+    },
+    {
+      "id": 166,
+      "group": "test",
+      "template": "{{ 6 is divisibleby(num=3) }}",
+      "autoescape": false,
+      "spelling": "divisibleby",
+      "output": "True"
+    },
+    {
+      "id": 167,
+      "group": "test",
+      "template": "{{ xs|select('==',2)|list }}",
+      "autoescape": false,
+      "spelling": "==",
+      "output": "[2]"
+    },
+    {
+      "id": 168,
+      "group": "test",
+      "template": "{{ xs|select('eq',2)|list }}",
+      "autoescape": false,
+      "spelling": "eq",
+      "output": "[2]"
+    },
+    {
+      "id": 169,
+      "group": "test",
+      "template": "{{ xs|select('equalto',2)|list }}",
+      "autoescape": false,
+      "spelling": "equalto",
+      "output": "[2]"
+    },
+    {
+      "id": 170,
+      "group": "test",
+      "template": "{{ xs|select('!=',2)|list }}",
+      "autoescape": false,
+      "spelling": "!=",
+      "output": "[3, 1]"
+    },
+    {
+      "id": 171,
+      "group": "test",
+      "template": "{{ xs|select('ne',2)|list }}",
+      "autoescape": false,
+      "spelling": "ne",
+      "output": "[3, 1]"
+    },
+    {
+      "id": 172,
+      "group": "test",
+      "template": "{{ xs|select('>',2)|list }}",
+      "autoescape": false,
+      "spelling": ">",
+      "output": "[3]"
+    },
+    {
+      "id": 173,
+      "group": "test",
+      "template": "{{ xs|select('gt',2)|list }}",
+      "autoescape": false,
+      "spelling": "gt",
+      "output": "[3]"
+    },
+    {
+      "id": 174,
+      "group": "test",
+      "template": "{{ xs|select('greaterthan',2)|list }}",
+      "autoescape": false,
+      "spelling": "greaterthan",
+      "output": "[3]"
+    },
+    {
+      "id": 175,
+      "group": "test",
+      "template": "{{ xs|select('ge',2)|list }}",
+      "autoescape": false,
+      "spelling": "ge",
+      "output": "[3, 2]"
+    },
+    {
+      "id": 176,
+      "group": "test",
+      "template": "{{ xs|select('>=',2)|list }}",
+      "autoescape": false,
+      "spelling": ">=",
+      "output": "[3, 2]"
+    },
+    {
+      "id": 177,
+      "group": "test",
+      "template": "{{ xs|select('<',2)|list }}",
+      "autoescape": false,
+      "spelling": "<",
+      "output": "[1]"
+    },
+    {
+      "id": 178,
+      "group": "test",
+      "template": "{{ xs|select('lt',2)|list }}",
+      "autoescape": false,
+      "spelling": "lt",
+      "output": "[1]"
+    },
+    {
+      "id": 179,
+      "group": "test",
+      "template": "{{ xs|select('lessthan',2)|list }}",
+      "autoescape": false,
+      "spelling": "lessthan",
+      "output": "[1]"
+    },
+    {
+      "id": 180,
+      "group": "test",
+      "template": "{{ xs|select('<=',2)|list }}",
+      "autoescape": false,
+      "spelling": "<=",
+      "output": "[1, 2]"
+    },
+    {
+      "id": 181,
+      "group": "test",
+      "template": "{{ xs|select('le',2)|list }}",
+      "autoescape": false,
+      "spelling": "le",
+      "output": "[1, 2]"
+    },
+    {
+      "id": 182,
+      "group": "function",
+      "template": "{{ dict(x=1,y=2) }}",
+      "autoescape": false,
+      "spelling": "dict",
+      "output": "{'x': 1, 'y': 2}"
+    },
+    {
+      "id": 183,
+      "group": "function",
+      "template": "{{ namespace(a=42).a }}",
+      "autoescape": false,
+      "spelling": "namespace",
+      "output": "42"
+    },
+    {
+      "id": 184,
+      "group": "function",
+      "template": "{{ range(2,6,2)|list }}",
+      "autoescape": false,
+      "spelling": "range",
+      "output": "[2, 4]"
+    },
+    {
+      "id": 185,
+      "group": "rejection",
+      "template": "{{ items|sort(revrese=true) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 186,
+      "group": "rejection",
+      "template": "{{ items|sum(atribute='n') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 187,
+      "group": "rejection",
+      "template": "{{ items|map(atribute='name')|list }}",
+      "autoescape": false,
+      "error": "FilterArgumentError"
+    },
+    {
+      "id": 188,
+      "group": "rejection",
+      "template": "{{ html|upper(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 189,
+      "group": "rejection",
+      "template": "{{ 'aa'|replace('a','A',old='b') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 190,
+      "group": "rejection",
+      "template": "{{ items|join(',',d=',') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 191,
+      "group": "rejection",
+      "template": "{{ xs|srot }}",
+      "autoescape": false,
+      "error": "TemplateAssertionError"
+    },
+    {
+      "id": 192,
+      "group": "rejection",
+      "template": "{{ 1 is evne }}",
+      "autoescape": false,
+      "error": "TemplateAssertionError"
+    },
+    {
+      "id": 193,
+      "group": "rejection",
+      "template": "{{ xs|select('evne')|list }}",
+      "autoescape": false,
+      "error": "TemplateRuntimeError"
+    },
+    {
+      "id": 194,
+      "group": "rejection",
+      "template": "{{ ragne(2) }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 195,
+      "group": "rejection",
+      "template": "{{ xs[::0] }}",
+      "autoescape": false,
+      "error": "ValueError"
+    },
+    {
+      "id": 196,
+      "group": "rejection",
+      "template": "{{ items|selectattr('missing')|list }}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 197,
+      "group": "rejection",
+      "template": "{{ '%s %d'|format(1) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 198,
+      "group": "rejection",
+      "template": "{% include 'missing.j2' ignore mising %}",
+      "autoescape": false,
+      "error": "TemplateSyntaxError"
+    },
+    {
+      "id": 199,
+      "group": "rejection",
+      "template": "{% for x in xs %}{{ loop.revinde }}{% endfor %}",
+      "autoescape": false,
+      "error": "UndefinedError"
+    },
+    {
+      "id": 200,
+      "group": "rejection",
+      "template": "{{ items|map(attribute='name',defalt=1)|list }}",
+      "autoescape": false,
+      "error": "FilterArgumentError"
+    },
+    {
+      "id": 201,
+      "group": "rejection",
+      "template": "{{ 'hi'|trim(char='x') }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 202,
+      "group": "rejection",
+      "template": "{{ person|tojson(indet=2) }}",
+      "autoescape": false,
+      "error": "TypeError"
+    },
+    {
+      "id": 203,
+      "group": "additional",
+      "template": "{{ xs[::-1] }}|{{ xs[:-1:2] }}|{{ emoji[-1::-2] }}|{{ xs[-9:90] }}",
+      "autoescape": false,
+      "output": "[2, 1, 3]|[3]|ba|[3, 1, 2]"
+    },
+    {
+      "id": 204,
+      "group": "additional",
+      "template": "{{ items[-1].name }}|{{ items[0]['name'][0] }}|{{ xs[-5]|default('x') }}",
+      "autoescape": false,
+      "output": "b|a|x"
+    },
+    {
+      "id": 205,
+      "group": "additional",
+      "template": "{% for k,v in obj.items() if v=='B' %}{{loop.revindex0}}:{{ k }}={{ v }}{% else %}none{% endfor %}",
+      "autoescape": false,
+      "output": "0:beta=B"
+    },
+    {
+      "id": 206,
+      "group": "additional",
+      "template": "{% from 'glue.j2' import hello %}{% macro name() %}outer{% endmacro %}{{ hello() }}{{ name() }}",
+      "autoescape": false,
+      "output": "Ada!outer"
+    },
+    {
+      "id": 207,
+      "group": "additional",
+      "template": "{% extends 'base.j2' %}{% macro foo() %}{{ n }}{% endmacro %}{% set n='X' %}{% block body %}{{ foo() }}{% endblock %}",
+      "autoescape": false,
+      "output": "<X>"
+    },
+    {
+      "id": 208,
+      "group": "additional",
+      "template": "{% set greeting|trim|upper %}  hello  {% endset %}{{ greeting }}",
+      "autoescape": false,
+      "output": "HELLO"
+    },
+    {
+      "id": 209,
+      "group": "additional",
+      "template": "{% for x in xs if x>8 %}unused{% else %}empty{% endfor %}",
+      "autoescape": false,
+      "output": "empty"
+    },
+    {
+      "id": 210,
+      "group": "additional",
+      "template": "{{ names|map('upper')|unique|list }}",
+      "autoescape": false,
+      "output": "['BOB', 'ADA']"
+    },
+    {
+      "id": 211,
+      "group": "additional",
+      "template": "{{ items|map(attribute='name')|map('replace','a','A')|join('+') }}",
+      "autoescape": false,
+      "output": "A+b"
+    },
+    {
+      "id": 212,
+      "group": "additional",
+      "template": "{{ [{'a':{'b':2}},{'a':{'b':4}}]|sum(attribute='a.b') }}",
+      "autoescape": false,
+      "output": "6"
+    },
+    {
+      "id": 213,
+      "group": "additional",
+      "template": "{{ ['a','b','é']|map('upper')|list }}",
+      "autoescape": false,
+      "output": "['A', 'B', 'É']"
+    },
+    {
+      "id": 214,
+      "group": "additional",
+      "template": "{{ '%(n)03d:%(v)s'|format(n=-7,v='hi') }}",
+      "autoescape": false,
+      "output": "-07:hi"
+    },
+    {
+      "id": 215,
+      "group": "additional",
+      "template": "{{ ['a','b'] == ['a','b'] }}|{{ true == 1 }}|{{ 2.0 ** 3 }}",
+      "autoescape": false,
+      "output": "True|True|8.0"
+    },
+    {
+      "id": 216,
+      "group": "additional",
+      "template": "{{ person.name if false }}|{{ 'ok' if False else True }}|{{ [none,false,'x'] }}",
+      "autoescape": false,
+      "output": "|True|[None, False, 'x']"
+    },
+    {
+      "id": 217,
+      "group": "additional",
+      "template": "{% include 'absent.j2' ignore missing without context %}ok",
+      "autoescape": false,
+      "output": "ok"
+    },
+    {
+      "id": 218,
+      "group": "html",
+      "template": "{{ [html,'<b>'|safe]|join('<>') }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;&lt;&gt;<b>"
+    },
+    {
+      "id": 219,
+      "group": "html",
+      "template": "{{ '<b>'|safe + html }}",
+      "autoescape": true,
+      "output": "<b>&lt;i&gt;&amp;"
+    },
+    {
+      "id": 220,
+      "group": "html",
+      "template": "{{ html ~ '<b>'|safe }}",
+      "autoescape": true,
+      "output": "&lt;i&gt;&amp;<b>"
+    },
+    {
+      "id": 221,
+      "group": "html",
+      "template": "{{ ['😸',html,label,true,none]|tojson }}",
+      "autoescape": true,
+      "output": "[\"\\ud83d\\ude38\", \"\\u003ci\\u003e\\u0026\", \"a\\\"b\\u0027c\", true, null]"
+    },
+    {
+      "id": 222,
+      "group": "html",
+      "template": "{{ html|safe|string }}",
+      "autoescape": true,
+      "output": "<i>&"
+    },
+    {
+      "id": 223,
+      "group": "html",
+      "template": "{% autoescape false %}{{ html }}{% endautoescape %}{{ html }}",
+      "autoescape": true,
+      "output": "<i>&&lt;i&gt;&amp;"
+    },
+    {
+      "id": 224,
+      "group": "html",
+      "template": "{% set badge %}<b>{{ html }}</b>{% endset %}{{ badge }}",
+      "autoescape": true,
+      "output": "<b>&lt;i&gt;&amp;</b>"
+    },
+    {
+      "id": 225,
+      "group": "html",
+      "template": "{% filter upper %}{{ html }}{% endfilter %}",
+      "autoescape": true,
+      "output": "&LT;I&GT;&AMP;"
+    },
+    {
+      "id": 226,
+      "group": "business/invoice",
+      "template": "{% set bill=namespace(total=0) %}Invoice {{ order.id }}\n{% for line in order.lines if line.qty>0 %}{% set bill.total=bill.total+line.qty*line.cents %}{{ '%02d'|format(loop.index) }} {{ line.sku }} × {{ line.qty }}\n{% endfor %}Total {{ bill.total//100 }}.{{ '%02d'|format(bill.total%100) }}\n",
+      "autoescape": false,
+      "context": {
+        "order": {
+          "id": "INV-294",
+          "lines": [
+            {
+              "sku": "A",
+              "qty": 2,
+              "cents": 152
+            },
+            {
+              "sku": "B",
+              "qty": 0,
+              "cents": 300
+            },
+            {
+              "sku": "C",
+              "qty": 1,
+              "cents": 500
+            }
+          ]
+        }
+      },
+      "output": "Invoice INV-294\n01 A × 2\n02 C × 1\nTotal 8.04\n"
+    },
+    {
+      "id": 227,
+      "group": "business/notification",
+      "template": "{% macro card(row) %}<li>{{ row.title }} — {{ row.owner|default('未分配') }}</li>{% endmacro %}<h1>{{ user }}</h1><ul>{% for row in tasks|sort(attribute='id') %}{{ card(row) }}{% endfor %}</ul>",
+      "autoescape": true,
+      "context": {
+        "user": "Ada & 李",
+        "tasks": [
+          {
+            "id": 2,
+            "title": "<草稿>"
+          },
+          {
+            "id": 1,
+            "title": "提交",
+            "owner": "A'B"
+          }
+        ]
+      },
+      "output": "<h1>Ada &amp; 李</h1><ul><li>提交 — A&#39;B</li><li>&lt;草稿&gt; — 未分配</li></ul>"
+    },
+    {
+      "id": 228,
+      "group": "business/build-summary",
+      "template": "## {{ project }}\n{% set failed=jobs|rejectattr('ok')|list %}{{ failed|length }}/{{ jobs|length }} failed\n{{ failed|map(attribute='name')|join(', ') }}\n",
+      "autoescape": false,
+      "context": {
+        "project": "moonjinja",
+        "jobs": [
+          {
+            "ok": true,
+            "name": "wasm"
+          },
+          {
+            "ok": false,
+            "name": "native"
+          },
+          {
+            "ok": false,
+            "name": "js"
+          }
+        ]
+      },
+      "output": "## moonjinja\n2/3 failed\nnative, js\n"
+    },
+    {
+      "id": 229,
+      "group": "business/dashboard",
+      "template": "<script type=\"application/json\">{{ data|tojson }}</script>",
+      "autoescape": true,
+      "context": {
+        "data": {
+          "region": "苏州",
+          "labels": [
+            "</script>",
+            "A&B",
+            "😸"
+          ],
+          "count": 10
+        }
+      },
+      "output": "<script type=\"application/json\">{\"count\": 10, \"labels\": [\"\\u003c/script\\u003e\", \"A\\u0026B\", \"\\ud83d\\ude38\"], \"region\": \"\\u82cf\\u5dde\"}</script>"
+    },
+    {
+      "id": 230,
+      "group": "business/chat",
+      "template": "{% for m in messages %}{{ m.role|upper }}: {{ m.content|trim }}\n{% endfor %}ASSISTANT: ",
+      "autoescape": false,
+      "context": {
+        "messages": [
+          {
+            "role": "system",
+            "content": " reply briefly "
+          },
+          {
+            "role": "user",
+            "content": " hello 世界 "
+          }
+        ]
+      },
+      "output": "SYSTEM: reply briefly\nUSER: hello 世界\nASSISTANT: "
+    },
+    {
+      "id": 231,
+      "group": "unicode",
+      "template": "{{ 'abc' < 'z' }}|{{ ['z','abc','😸','中']|sort|join(',') }}|{{ {'z':1,'abc':2}|tojson }}",
+      "autoescape": false,
+      "output": "True|abc,z,中,😸|{\"abc\": 2, \"z\": 1}"
+    },
+    {
+      "id": 232,
+      "group": "unicode",
+      "template": "{{ 'straße'|upper }}|{{ 'École'|lower }}|{{ '你好，世界！😸a_2'|wordcount }}|{{ ['z','abc']|min }}",
+      "autoescape": false,
+      "output": "STRASSE|école|3|abc"
+    }
+  ]
+}

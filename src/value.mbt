@@ -3,7 +3,7 @@
 pub(all) enum Value {
   Undefined
   Null
-  IntValue(Int)
+  IntValue(Int32)
   DoubleValue(Double)
   BoolValue(Bool)
   StrValue(String)
@@ -13,44 +13,24 @@ pub(all) enum Value {
 }
 
 ///|
-fn escape_html(source : String) -> String {
-  let output = StringBuilder(size_hint=source.length())
-  for char in source {
-    match char {
-      '&' => output.write_string("&amp;")
-      '<' => output.write_string("&lt;")
-      '>' => output.write_string("&gt;")
-      '"' => output.write_string("&quot;")
-      '\'' => output.write_string("&apos;")
-      _ => output.write_char(char)
-    }
+// Keep the public Int32 representation only when narrowing is lossless.
+fn number_value(number : Double) -> Value {
+  if number >= @int.MIN_VALUE.to_double() &&
+    number <= @int.MAX_VALUE.to_double() &&
+    number == number.trunc() {
+    IntValue(number.to_int())
+  } else {
+    DoubleValue(number)
   }
-  output.to_string()
 }
 
 ///|
-fn utf8_length(source : String) -> Int {
+fn utf8_length(source : String) -> Int32 {
   let mut length = 0
   for char in source {
     length += utf8_char_size(char)
   }
   length
-}
-
-///|
-fn display_string(value : Value, autoescape? : Bool = false) -> String {
-  match value {
-    SafeStr(text) => text
-    StrValue(text) => if autoescape { escape_html(text) } else { text }
-    _ => {
-      let text = value_to_string(value)
-      if autoescape {
-        escape_html(text)
-      } else {
-        text
-      }
-    }
-  }
 }
 
 ///|
@@ -94,14 +74,8 @@ fn trim_ws_end(source : String) -> String {
 
 ///|
 fn value_to_string(value : Value) -> String {
-  match value {
-    Null | Undefined => ""
-    IntValue(number) => number.to_string()
-    DoubleValue(number) => number.to_string()
-    BoolValue(flag) => if flag { "true" } else { "false" }
-    StrValue(text) | SafeStr(text) => text
-    ListValue(items) => items.map(value_to_string).join(", ")
-    MapValue(_) => "[object]"
+  render_text(value, false, @int.MAX_VALUE) catch {
+    _ => "<unprintable>"
   }
 }
 
@@ -119,24 +93,42 @@ fn is_truthy(value : Value) -> Bool {
 }
 
 ///|
+// Core's String ordering compares lengths first. Jinja compares Unicode scalars.
+fn compare_text(a : String, b : String) -> Int32 {
+  let right = b.iter()
+  for c in a {
+    guard right.next() is Some(d) else { return 1 }
+    if c != d {
+      return c.compare(d)
+    }
+  }
+  if right.next() is None {
+    0
+  } else {
+    -1
+  }
+}
+
+///|
 fn apply_binop(
+  state : EngineState,
   lhs : Value,
   operator : BinOp,
   rhs : Value,
 ) -> Value raise JinjaError {
   if operator == In || operator == NotIn {
-    let included = contains_value(rhs, lhs)
+    let included = contains_value(state, rhs, lhs)
     return BoolValue(if operator == NotIn { !included } else { included })
   }
-  if operator == Concat {
-    return StrValue(value_to_string(lhs) + value_to_string(rhs))
+  if operator == Eq || operator == Ne {
+    return BoolValue(values_equal(state, lhs, rhs) == (operator == Eq))
   }
   match (lhs, rhs) {
     (IntValue(left), IntValue(right)) =>
       match operator {
-        Add => IntValue(left + right)
-        Sub => IntValue(left - right)
-        Mul => IntValue(left * right)
+        Add => number_value(left.to_double() + right.to_double())
+        Sub => number_value(left.to_double() - right.to_double())
+        Mul => number_value(left.to_double() * right.to_double())
         Div =>
           if right == 0 {
             raise RenderError("Division by zero")
@@ -147,21 +139,13 @@ fn apply_binop(
           if right == 0 {
             raise RenderError("Division by zero")
           } else {
-            let quotient = left / right
-            let remainder = left % right
-            IntValue(
-              if remainder != 0 && (remainder < 0) != (right < 0) {
-                quotient - 1
-              } else {
-                quotient
-              },
-            )
+            number_value((left.to_double() / right.to_double()).floor())
           }
         Mod =>
           if right == 0 {
             raise RenderError("Modulo by zero")
           } else {
-            let remainder = left % right
+            let remainder = (left.to_int64() % right.to_int64()).to_int()
             IntValue(
               if remainder != 0 && (remainder < 0) != (right < 0) {
                 remainder + right
@@ -170,9 +154,7 @@ fn apply_binop(
               },
             )
           }
-        Pow => apply_integer_pow(left, right)
-        Eq => BoolValue(left == right)
-        Ne => BoolValue(left != right)
+        Pow => number_value(@math.pow(left.to_double(), right.to_double()))
         Lt => BoolValue(left < right)
         Le => BoolValue(left <= right)
         Gt => BoolValue(left > right)
@@ -185,65 +167,41 @@ fn apply_binop(
       apply_double_binop(left.to_double(), operator, right)
     (DoubleValue(left), IntValue(right)) =>
       apply_double_binop(left, operator, right.to_double())
-    (StrValue(left), StrValue(right)) =>
+    (StrValue(left) | SafeStr(left), StrValue(right) | SafeStr(right)) =>
       match operator {
-        Add => StrValue(left + right)
-        Eq => BoolValue(left == right)
-        Ne => BoolValue(left != right)
+        Lt => BoolValue(compare_text(left, right) < 0)
+        Le => BoolValue(compare_text(left, right) <= 0)
+        Gt => BoolValue(compare_text(left, right) > 0)
+        Ge => BoolValue(compare_text(left, right) >= 0)
         _ => raise RenderError("Unsupported string operation")
-      }
-    (BoolValue(left), BoolValue(right)) =>
-      match operator {
-        And => BoolValue(left && right)
-        Or => BoolValue(left || right)
-        Eq => BoolValue(left == right)
-        Ne => BoolValue(left != right)
-        _ => raise RenderError("Unsupported boolean operation")
-      }
-    (Null, Null) =>
-      match operator {
-        Eq => BoolValue(true)
-        Ne => BoolValue(false)
-        _ => raise RenderError("Unsupported null operation")
       }
     _ => raise RenderError("Type mismatch in binary expression")
   }
 }
 
 ///|
-fn apply_integer_pow(base : Int, exponent : Int) -> Value {
-  if exponent < 0 {
-    return DoubleValue(@math.pow(base.to_double(), exponent.to_double()))
-  }
-  let mut result = 1
-  let mut factor = base
-  let mut remaining = exponent
-  while remaining > 0 {
-    if remaining % 2 == 1 {
-      result *= factor
-    }
-    remaining /= 2
-    if remaining > 0 {
-      factor *= factor
-    }
-  }
-  IntValue(result)
-}
-
-///|
-fn contains_value(container : Value, needle : Value) -> Bool raise JinjaError {
+fn contains_value(
+  state : EngineState,
+  container : Value,
+  needle : Value,
+) -> Bool raise JinjaError {
   match (container, needle) {
     (StrValue(text) | SafeStr(text), StrValue(part) | SafeStr(part)) =>
       text.contains(part)
     (MapValue(entries), StrValue(key) | SafeStr(key)) => entries.contains(key)
     (ListValue(items), value) =>
-      items.any(item => primitive_values_equal(item, value))
+      items.any(item => values_equal(state, item, value))
     _ => raise RenderError("Right operand of 'in' is not iterable")
   }
 }
 
 ///|
-fn primitive_values_equal(left : Value, right : Value) -> Bool {
+fn values_equal(
+  state : EngineState,
+  left : Value,
+  right : Value,
+) -> Bool raise JinjaError {
+  state.consume(1)
   match (left, right) {
     (Undefined, Undefined) | (Null, Null) => true
     (IntValue(a), IntValue(b)) => a == b
@@ -251,6 +209,36 @@ fn primitive_values_equal(left : Value, right : Value) -> Bool {
     (IntValue(a), DoubleValue(b)) => a.to_double() == b
     (DoubleValue(a), IntValue(b)) => a == b.to_double()
     (BoolValue(a), BoolValue(b)) => a == b
+    (BoolValue(a), b) | (b, BoolValue(a)) =>
+      values_equal(state, IntValue(if a { 1 } else { 0 }), b)
+    (ListValue(a), ListValue(b)) => {
+      if a.length() != b.length() {
+        return false
+      }
+      state.enter()
+      let mut same = true
+      for i, item in a {
+        if !values_equal(state, item, b[i]) {
+          same = false
+          break
+        }
+      }
+      state.leave()
+      same
+    }
+    (MapValue(a), MapValue(b)) => {
+      if a.length() != b.length() {
+        return false
+      }
+      state.enter()
+      let same = a
+        .keys()
+        .all(key => {
+          b.get(key) is Some(other) && values_equal(state, a[key], other)
+        })
+      state.leave()
+      same
+    }
     (StrValue(a) | SafeStr(a), StrValue(b) | SafeStr(b)) => a == b
     _ => false
   }
@@ -285,8 +273,6 @@ fn apply_double_binop(
         DoubleValue(left - (left / right).floor() * right)
       }
     Pow => DoubleValue(@math.pow(left, right))
-    Eq => BoolValue(left == right)
-    Ne => BoolValue(left != right)
     Lt => BoolValue(left < right)
     Le => BoolValue(left <= right)
     Gt => BoolValue(left > right)

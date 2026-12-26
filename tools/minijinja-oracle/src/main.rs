@@ -1,13 +1,13 @@
 use std::io::{self, Read};
 
-use minijinja::{AutoEscape, Environment};
+use minijinja::{AutoEscape, Environment, UndefinedBehavior};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 struct Case {
     name: String,
     template: String,
-    context: serde_json::Value,
+    context: minijinja::Value,
     autoescape: bool,
 }
 
@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for case in cases {
         let mut environment = Environment::new();
+        environment.set_undefined_behavior(UndefinedBehavior::Strict);
         let autoescape = case.autoescape;
         environment.set_auto_escape_callback(move |_| {
             if autoescape {
@@ -33,10 +34,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 AutoEscape::None
             }
         });
-        environment.add_template_owned(case.name.clone(), case.template)?;
-        let output = environment
-            .get_template(&case.name)?
-            .render(case.context)?;
+        environment.add_template(&case.name, &case.template)?;
+        let output = environment.get_template(&case.name)?.render(case.context)?;
         outcomes.push(Outcome {
             name: case.name,
             output,

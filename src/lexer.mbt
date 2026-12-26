@@ -24,7 +24,7 @@ priv struct TokenStream {
 
 ///|
 priv struct NamedBlockTag {
-  next_index : Int
+  next_index : Int32
   strip_left : Bool
   strip_right : Bool
 }
@@ -55,17 +55,17 @@ priv struct NamedBlockTag {
 
 ///|
 fn tokenize(source : String) -> TokenStream raise JinjaError {
-  let tokens : Ref[Array[Token]] = { val: [] }
-  let starts : Ref[Array[Int]] = { val: [] }
-  let ends : Ref[Array[Int]] = { val: [] }
+  let tokens : Ref[Array[Token]] = { val: [], }
+  let starts : Ref[Array[Int32]] = { val: [], }
+  let ends : Ref[Array[Int32]] = { val: [], }
   let chars = source.to_array()
-  let i : Ref[Int] = { val: 0 }
+  let i : Ref[Int32] = { val: 0, }
   let len = chars.length()
   if len == 0 {
     return {
       tokens: [EOF],
       spans: [
-        { start: 0, end: 0, line: 1, column: 1, end_line: 1, end_column: 1 },
+        { start: 0, end: 0, line: 1, column: 1, end_line: 1, end_column: 1, },
       ],
     }
   }
@@ -198,17 +198,17 @@ fn tokenize(source : String) -> TokenStream raise JinjaError {
   push_token(tokens, starts, ends, EOF, len, len)
   //println("Final token list: \{tokens.val.map(token_to_string)}")
   let spans = build_source_spans(chars, starts.val, ends.val)
-  return { tokens: tokens.val, spans }
+  return { tokens: tokens.val, spans, }
 }
 
 ///|
 fn push_token(
   tokens : Ref[Array[Token]],
-  starts : Ref[Array[Int]],
-  ends : Ref[Array[Int]],
+  starts : Ref[Array[Int32]],
+  ends : Ref[Array[Int32]],
   token : Token,
-  start : Int,
-  end : Int,
+  start : Int32,
+  end : Int32,
 ) -> Unit {
   tokens.val.push(token)
   starts.val.push(start)
@@ -218,12 +218,12 @@ fn push_token(
 ///|
 fn build_source_spans(
   chars : Array[Char],
-  starts : Array[Int],
-  ends : Array[Int],
+  starts : Array[Int32],
+  ends : Array[Int32],
 ) -> Array[SourceSpan] {
-  let byte_offsets : Array[Int] = [0]
-  let lines : Array[Int] = [1]
-  let columns : Array[Int] = [1]
+  let byte_offsets : Array[Int32] = [0]
+  let lines : Array[Int32] = [1]
+  let columns : Array[Int32] = [1]
   for char in chars {
     byte_offsets.push(byte_offsets.last().unwrap_or(0) + utf8_char_size(char))
     if char == '\n' {
@@ -251,7 +251,7 @@ fn build_source_spans(
 }
 
 ///|
-fn utf8_char_size(char : Char) -> Int {
+fn utf8_char_size(char : Char) -> Int32 {
   let codepoint = char.to_int()
   if codepoint <= 0x7f {
     1
@@ -273,7 +273,7 @@ fn is_tag_ws(char : Char) -> Bool {
 /// Returns the first character after a simple `{% name %}` tag.
 fn match_named_block_tag(
   chars : Array[Char],
-  start : Int,
+  start : Int32,
   name : String,
 ) -> NamedBlockTag? {
   if start + 1 >= chars.length() ||
@@ -306,7 +306,7 @@ fn match_named_block_tag(
   if index + 1 < chars.length() &&
     chars[index] == '%' &&
     chars[index + 1] == '}' {
-    Some({ next_index: index + 2, strip_left, strip_right })
+    Some({ next_index: index + 2, strip_left, strip_right, })
   } else {
     None
   }
@@ -315,9 +315,9 @@ fn match_named_block_tag(
 ///|
 fn find_named_block_tag(
   chars : Array[Char],
-  start : Int,
+  start : Int32,
   name : String,
-) -> (Int, NamedBlockTag)? {
+) -> (Int32, NamedBlockTag)? {
   let mut index = start
   while index + 1 < chars.length() {
     if chars[index] == '{' && chars[index + 1] == '%' {
@@ -336,10 +336,10 @@ fn find_named_block_tag(
 ///|
 fn parse_expr_content(
   chars : Array[Char],
-  i : Ref[Int],
+  i : Ref[Int32],
   tokens : Ref[Array[Token]],
-  starts : Ref[Array[Int]],
-  ends : Ref[Array[Int]],
+  starts : Ref[Array[Int32]],
+  ends : Ref[Array[Int32]],
 ) -> Unit raise JinjaError {
   parse_tag_content(chars, i, tokens, starts, ends, "}}")
 }
@@ -347,10 +347,10 @@ fn parse_expr_content(
 ///|
 fn parse_block_content(
   chars : Array[Char],
-  i : Ref[Int],
+  i : Ref[Int32],
   tokens : Ref[Array[Token]],
-  starts : Ref[Array[Int]],
-  ends : Ref[Array[Int]],
+  starts : Ref[Array[Int32]],
+  ends : Ref[Array[Int32]],
 ) -> Unit raise JinjaError {
   parse_tag_content(chars, i, tokens, starts, ends, "%}")
 }
@@ -360,7 +360,7 @@ fn parse_block_content(
 ///|
 fn skip_comment_block(
   chars : Array[Char],
-  i : Ref[Int],
+  i : Ref[Int32],
 ) -> Bool raise JinjaError {
   while i.val + 1 < chars.length() {
     if chars[i.val] == '#' && chars[i.val + 1] == '}' {
@@ -378,13 +378,14 @@ fn skip_comment_block(
 ///|
 fn parse_tag_content(
   chars : Array[Char],
-  i : Ref[Int],
+  i : Ref[Int32],
   tokens : Ref[Array[Token]],
-  starts : Ref[Array[Int]],
-  ends : Ref[Array[Int]],
+  starts : Ref[Array[Int32]],
+  ends : Ref[Array[Int32]],
   end_marker : String,
 ) -> Unit raise JinjaError {
   let len = chars.length()
+  let mut map_depth = 0
   //println("parse_tag_content start at index \{i.val}, char = \{chars[i.val]}")
   while i.val < len {
     // 跳过空白字符
@@ -397,7 +398,8 @@ fn parse_tag_content(
     }
 
     // ==== 新增：优先匹配 "-%}" / "-}}" （当前位置是 '-'）====
-    if i.val + 2 < len &&
+    if map_depth == 0 &&
+      i.val + 2 < len &&
       chars[i.val] == '-' &&
       chars[i.val + 1].to_int() == end_marker[0].to_int() &&
       chars[i.val + 2].to_int() == end_marker[1].to_int() {
@@ -420,7 +422,8 @@ fn parse_tag_content(
     }
 
     // ==== 原有：匹配 "%}" / "}}" （当前位置是 end_marker[0]）====
-    if i.val + 1 < len &&
+    if map_depth == 0 &&
+      i.val + 1 < len &&
       chars[i.val].to_int() == end_marker[0].to_int() &&
       chars[i.val + 1].to_int() == end_marker[1].to_int() {
       // 是否有 strip-left（前一位是 '-'）
@@ -461,7 +464,7 @@ fn parse_tag_content(
     let c = chars[i.val]
     match c {
       // 标识符
-      'a'..='z' | 'A'..='Z' | '_' => {
+      'a'..<='z' | 'A'..<='Z' | '_' => {
         let token_start = i.val
         let (ident, next_i) = parse_identifier(chars, i.val)
         //println("Parsed Identifier: \{ident}")
@@ -483,7 +486,7 @@ fn parse_tag_content(
       }
 
       // 字面量（字符串或数字）
-      '0'..='9' | '"' | '\'' => {
+      '0'..<='9' | '"' | '\'' => {
         let token_start = i.val
         let (lit, next_i, is_string) = parse_literal(chars, i.val)
         //println("Parsed Literal: \{lit}")
@@ -513,6 +516,12 @@ fn parse_tag_content(
 
       // 符号
       '(' | ')' | '[' | ']' | '{' | '}' | ':' | '.' | ',' => {
+        if c == '{' {
+          map_depth += 1
+        }
+        if c == '}' && map_depth > 0 {
+          map_depth -= 1
+        }
         //println("Parsed Delimiter: \{c}")
         push_token(tokens, starts, ends, Delimiter(c), i.val, i.val + 1)
         i.val += 1
@@ -533,7 +542,11 @@ fn parse_tag_content(
 }
 
 ///|
-fn lexer_message(chars : Array[Char], index : Int, message : String) -> String {
+fn lexer_message(
+  chars : Array[Char],
+  index : Int32,
+  message : String,
+) -> String {
   let mut line = 1
   let mut column = 1
   let stop = if index < chars.length() { index } else { chars.length() }
@@ -561,8 +574,8 @@ fn lexer_message(chars : Array[Char], index : Int, message : String) -> String {
 ///|
 fn parse_identifier(
   chars : Array[Char],
-  i : Int,
-) -> (String, Int) raise JinjaError {
+  i : Int32,
+) -> (String, Int32) raise JinjaError {
   let mut j = i
   let len = chars.length()
   if j >= len {
@@ -592,8 +605,8 @@ fn parse_identifier(
 ///|
 fn parse_literal(
   chars : Array[Char],
-  i : Int,
-) -> (String, Int, Bool) raise JinjaError {
+  i : Int32,
+) -> (String, Int32, Bool) raise JinjaError {
   let len = chars.length()
   let mut j = i
   let s : Array[Char] = []
@@ -651,8 +664,8 @@ fn parse_literal(
 ///|
 fn parse_operator(
   chars : Array[Char],
-  i : Int,
-) -> (String, Int) raise JinjaError {
+  i : Int32,
+) -> (String, Int32) raise JinjaError {
   let len = chars.length()
   if i >= len {
     raise LexerError(

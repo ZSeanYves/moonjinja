@@ -1,6 +1,6 @@
 ///|
 test "environment: renders ToJson context and built-in functions" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "hello.html", "Hello {{ name | upper }}:{% for i in range(3) %}{{ i }}{% endfor %}",
   )
@@ -10,7 +10,7 @@ test "environment: renders ToJson context and built-in functions" {
 
 ///|
 test "environment: custom filters and functions are registered" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_filter("surround", (value, args) => {
     let marker = match args {
       [marker, ..] => marker.to_display_string()
@@ -26,8 +26,8 @@ test "environment: custom filters and functions are registered" {
 
 ///|
 test "environment: loader resolves include and caches parsed templates" {
-  let loads : Ref[Int] = { val: 0 }
-  let environment = Environment::new()
+  let loads : Ref[Int32] = { val: 0, }
+  let environment = @moonjinja.Environment::new()
   environment.set_loader(name => {
     loads.val += 1
     match name {
@@ -45,8 +45,8 @@ test "environment: loader resolves include and caches parsed templates" {
 
 ///|
 test "environment: undefined policy can be lenient" {
-  let environment = Environment::new()
-  let options = RenderOptions::default().with_strict_undefined(false)
+  let environment = @moonjinja.Environment::new()
+  let options = @moonjinja.RenderOptions::default().with_strict_undefined(false)
   environment.set_options(options)
   environment.add_template("undefined.html", "[{{ missing }}]")
   let output = environment.render("undefined.html", Json::empty_object())
@@ -55,7 +55,7 @@ test "environment: undefined policy can be lenient" {
 
 ///|
 test "environment: multi-level inheritance and super" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("base.html", "<{% block body %}base{% endblock %}>")
   environment.add_template(
     "middle.html", "{% extends \"base.html\" %}{% block body %}middle({{ super() }}){% endblock %}",
@@ -69,7 +69,7 @@ test "environment: multi-level inheritance and super" {
 
 ///|
 test "environment: loop metadata is scoped" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "loop.html", "{% for item in range(3) %}{{ loop.index }}={{ item }}{% if not loop.last %},{% endif %}{% endfor %}",
   )
@@ -79,36 +79,36 @@ test "environment: loop metadata is scoped" {
 
 ///|
 test "environment: output and recursion limits fail closed" {
-  let output_limited = Environment::new()
-  output_limited.set_options(RenderOptions::default().with_limits(1000, 8, 3))
+  let output_limited = @moonjinja.Environment::new()
+  output_limited.set_options(
+    @moonjinja.RenderOptions::default().with_limits(1000, 8, 3),
+  )
   output_limited.add_template("large.html", "1234")
-  try {
-    ignore(output_limited.render("large.html", Json::empty_object()))
-    fail("expected output limit")
-  } catch {
-    _ => ()
+  try output_limited.render("large.html", Json::empty_object()) catch {
+    RenderError(message) => assert_true(message.contains("output size"))
+    error => raise error
+  } noraise {
+    _ => fail("expected output limit")
   }
 
-  let recursive = Environment::new()
-  recursive.set_options(RenderOptions::default().with_limits(1000, 3, 1000))
-  recursive.set_loader(name => {
-    if name == "a" {
-      Ok("{% include \"b\" %}")
-    } else {
-      Ok("{% include \"a\" %}")
-    }
-  })
-  try {
-    ignore(recursive.render("a", Json::empty_object()))
-    fail("expected recursion limit")
-  } catch {
-    _ => ()
+  let recursive = @moonjinja.Environment::new()
+  recursive.set_options(
+    @moonjinja.RenderOptions::default().with_limits(1000, 3, 1000),
+  )
+  recursive.add_template(
+    "a", "{% macro again() %}{{ again() }}{% endmacro %}{{ again() }}",
+  )
+  try recursive.render("a", Json::empty_object()) catch {
+    RenderError(message) => assert_true(message.contains("recursion"))
+    error => raise error
+  } noraise {
+    _ => fail("expected recursion limit")
   }
 }
 
 ///|
 test "environment: macros support defaults and call blocks" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "macros.html",
     "{% macro panel(title, kind=\"info\") %}" +
@@ -124,7 +124,7 @@ test "environment: macros support defaults and call blocks" {
 
 ///|
 test "environment: import and from import expose macros" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "forms.html", "{% macro input(name, kind=\"text\") %}<input type=\"{{ kind }}\" name=\"{{ name }}\">{% endmacro %}",
   )
@@ -143,7 +143,7 @@ test "environment: import and from import expose macros" {
 
 ///|
 test "environment: elif and for else follow Jinja control flow" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "control.html",
     "{% if score > 90 %}A{% elif score > 60 %}B{% else %}C{% endif %}|" +
@@ -154,7 +154,7 @@ test "environment: elif and for else follow Jinja control flow" {
 
 ///|
 test "environment: include can isolate the caller context" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("part.html", "[{{ value | default(\"missing\") }}]")
   environment.add_template(
     "include.html", "{% include \"part.html\" %}|{% include \"part.html\" without context %}",
@@ -167,7 +167,7 @@ test "environment: include can isolate the caller context" {
 
 ///|
 test "parser: break and continue require a loop" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   let mut failed = false
   environment.add_template("invalid.html", "{% break %}") catch {
     _ => failed = true
@@ -177,9 +177,9 @@ test "parser: break and continue require a loop" {
 
 ///|
 test "environment: configured block whitespace is applied before parsing" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.set_options(
-    RenderOptions::default().with_whitespace_control(true, true),
+    @moonjinja.RenderOptions::default().with_whitespace_control(true, true),
   )
   environment.add_template(
     "whitespace.html", "A\n  {% if true %}\n  B\n  {% endif %}\nC",
@@ -192,7 +192,7 @@ test "environment: configured block whitespace is applied before parsing" {
 
 ///|
 test "expressions: list map string indexing and decimal arithmetic" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "expressions.html",
     "{{ [\"zero\", \"one\"][1] }}|{{ {name: \"MoonBit\"}[\"name\"] }}|" +
@@ -206,7 +206,7 @@ test "expressions: list map string indexing and decimal arithmetic" {
 
 ///|
 test "lexer: raw blocks preserve template syntax as text" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "raw.html", "A{% raw %}{{ untouched }}{% if hidden %}X{% endif %}{% endraw %}B",
   )
@@ -229,7 +229,7 @@ test "parser: every truncated template prefix returns or raises without panic" {
       for char_index in 0..<prefix_length {
         prefix_chars.push(chars[char_index])
       }
-      let environment = Environment::new()
+      let environment = @moonjinja.Environment::new()
       ignore(
         environment.add_template(
           "truncated-" + sample_index.to_string(),
@@ -244,7 +244,7 @@ test "parser: every truncated template prefix returns or raises without panic" {
 
 ///|
 test "environment: include context is copied and include cycles are explicit" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "part.html", "{% set value = \"inside\" %}{{ value }}",
   )
@@ -266,7 +266,7 @@ test "environment: include context is copied and include cycles are explicit" {
 
 ///|
 test "environment: self renders the effective inherited block" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "layout.html", "{% block title %}Base{% endblock %}|{{ self.title() }}",
   )
@@ -281,7 +281,7 @@ test "environment: self renders the effective inherited block" {
 
 ///|
 test "environment: loader replacement invalidates only loader-owned cache" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("registered.html", "registered")
   environment.set_loader(_ => Ok("first"))
   assert_eq(environment.render("loaded.html", Json::empty_object()), "first")
@@ -295,7 +295,7 @@ test "environment: loader replacement invalidates only loader-owned cache" {
 
 ///|
 test "environment: empty templates and explicit cache invalidation are valid" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("empty.html", "")
   assert_eq(environment.render("empty.html", Json::empty_object()), "")
   environment.clear_cache()
@@ -310,7 +310,7 @@ test "environment: empty templates and explicit cache invalidation are valid" {
 
 ///|
 test "expressions: built-in and custom tests plus membership operators" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_test("positive", (value, _args) => {
     match value {
       IntValue(number) => Ok(number > 0)
@@ -325,15 +325,15 @@ test "expressions: built-in and custom tests plus membership operators" {
   )
   assert_eq(
     environment.render("tests.html", Json::empty_object()),
-    "true|true|true|true|true|true",
+    "True|True|True|True|True|True",
   )
 }
 
 ///|
 test "environment: template and range allocation limits fail closed" {
-  let source_limited = Environment::new()
+  let source_limited = @moonjinja.Environment::new()
   source_limited.set_options(
-    RenderOptions::default().with_compile_limits(3, 100),
+    @moonjinja.RenderOptions::default().with_compile_limits(3, 100),
   )
   let mut source_failed = false
   source_limited.add_template("large.html", "1234") catch {
@@ -341,9 +341,9 @@ test "environment: template and range allocation limits fail closed" {
   }
   assert_true(source_failed)
 
-  let range_limited = Environment::new()
+  let range_limited = @moonjinja.Environment::new()
   range_limited.set_options(
-    RenderOptions::default().with_compile_limits(1000, 3),
+    @moonjinja.RenderOptions::default().with_compile_limits(1000, 3),
   )
   range_limited.add_template("range.html", "{{ range(4) | length }}")
   let mut range_failed = false
@@ -355,12 +355,15 @@ test "environment: template and range allocation limits fail closed" {
 
 ///|
 test "errors: public stage and diagnostic context are preserved" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   try
     environment.add_template("broken.html", "line one\n{{ \"unterminated }}")
   catch {
     LexerError(message) => {
-      assert_eq(JinjaError::LexerError(message).stage(), ErrorStage::Lexer)
+      assert_eq(
+        @moonjinja.JinjaError::LexerError(message).stage(),
+        @moonjinja.ErrorStage::Lexer,
+      )
       assert_true(message.contains("broken.html"))
       assert_true(message.contains("2:"))
     }
@@ -372,7 +375,7 @@ test "errors: public stage and diagnostic context are preserved" {
 
 ///|
 test "compatibility: Jinja arithmetic and boolean operators preserve values" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "operators.html", "{{ 7 / 2 }}|{{ -7 // 2 }}|{{ -7 % 2 }}|{{ \"left\" and \"right\" }}|{{ \"\" or \"fallback\" }}",
   )
@@ -384,7 +387,7 @@ test "compatibility: Jinja arithmetic and boolean operators preserve values" {
 
 ///|
 test "compatibility: every non-empty string is truthy" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "truthy.html", "{% if value %}yes{% else %}no{% endif %}",
   )
@@ -393,9 +396,9 @@ test "compatibility: every non-empty string is truthy" {
 
 ///|
 test "whitespace: lstrip only removes indentation at the start of a line" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.set_options(
-    RenderOptions::default().with_whitespace_control(false, true),
+    @moonjinja.RenderOptions::default().with_whitespace_control(false, true),
   )
   environment.add_template(
     "lstrip.html", "prefix   {% if true %}A{% endif %}\n   {% if true %}B{% endif %}",
@@ -408,7 +411,7 @@ test "whitespace: lstrip only removes indentation at the start of a line" {
 
 ///|
 test "inheritance: leading output before extends is retained" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "base-leading.html", "<{% block body %}base{% endblock %}>",
   )
@@ -423,7 +426,7 @@ test "inheritance: leading output before extends is retained" {
 
 ///|
 test "inheritance: nested blocks override and duplicate blocks are rejected" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "nested-base.html", "{% if true %}[{% block body %}base{% endblock %}]{% endif %}",
   )
@@ -445,7 +448,7 @@ test "inheritance: nested blocks override and duplicate blocks are rejected" {
 
 ///|
 test "environment: compiled template keeps its parsed root after replacement" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("stable.html", "first")
   let compiled = environment.get_template("stable.html")
   environment.add_template("stable.html", "second")
@@ -455,21 +458,21 @@ test "environment: compiled template keeps its parsed root after replacement" {
 
 ///|
 test "compatibility: concat power conditional and comparison chains" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "modern-expr.html", "{{ \"answer=\" ~ 42 }}|{{ 2 ** 3 ** 2 }}|{{ \"yes\" if enabled else \"no\" }}|{{ 1 < 2 < 3 }}|{{ 1 < 2 > 3 }}",
   )
   assert_eq(
     environment.render("modern-expr.html", { "enabled": true }),
-    "answer=42|64|yes|true|false",
+    "answer=42|64|yes|True|False",
   )
 }
 
 ///|
 test "limits: source and output sizes count UTF-8 bytes" {
-  let source_environment = Environment::new()
+  let source_environment = @moonjinja.Environment::new()
   source_environment.set_options(
-    RenderOptions::default().with_compile_limits(3, 100),
+    @moonjinja.RenderOptions::default().with_compile_limits(3, 100),
   )
   let mut source_failed = false
   source_environment.add_template("unicode-source.html", "你好") catch {
@@ -477,9 +480,9 @@ test "limits: source and output sizes count UTF-8 bytes" {
   }
   assert_true(source_failed)
 
-  let output_environment = Environment::new()
+  let output_environment = @moonjinja.Environment::new()
   output_environment.set_options(
-    RenderOptions::default().with_limits(100, 32, 3),
+    @moonjinja.RenderOptions::default().with_limits(100, 32, 3),
   )
   output_environment.add_template("unicode-output.html", "{{ value }}")
   let mut output_failed = false
@@ -493,9 +496,9 @@ test "limits: source and output sizes count UTF-8 bytes" {
 
 ///|
 test "limits: parser and multi-template depth fail closed" {
-  let parser_environment = Environment::new()
+  let parser_environment = @moonjinja.Environment::new()
   parser_environment.set_options(
-    RenderOptions::default().with_structural_limits(2, 2),
+    @moonjinja.RenderOptions::default().with_structural_limits(2, 2),
   )
   let mut parser_failed = false
   parser_environment.add_template("deep-expression.html", "{{ [[[1]]] }}") catch {
@@ -515,9 +518,11 @@ test "limits: parser and multi-template depth fail closed" {
 
 ///|
 test "cache: zero capacity recompiles loader-owned templates" {
-  let environment = Environment::new()
-  environment.set_options(RenderOptions::default().with_cache_capacity(0))
-  let loads : Ref[Int] = { val: 0 }
+  let environment = @moonjinja.Environment::new()
+  environment.set_options(
+    @moonjinja.RenderOptions::default().with_cache_capacity(0),
+  )
+  let loads : Ref[Int32] = { val: 0, }
   environment.set_loader(name => {
     loads.val += 1
     if name == "dynamic.html" {
@@ -532,7 +537,7 @@ test "cache: zero capacity recompiles loader-owned templates" {
 
 ///|
 test "extensions: context keyword arguments and value isolation" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_context_function("describe", (extension, _, keywords) => {
     let prefix = match keywords.get("prefix") {
       Some(StrValue(value)) => value
@@ -567,9 +572,9 @@ test "extensions: context keyword arguments and value isolation" {
 
 ///|
 test "environment: suffix autoescape reload and streaming output" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.set_autoescape_callback(name => name.has_suffix(".html"))
-  let source : Ref[String] = { val: "<{{ value }}>" }
+  let source : Ref[String] = { val: "<{{ value }}>", }
   environment.set_loader(_ => Ok(source.val))
   let template = environment.get_template("page.html")
   let chunks : Array[String] = []
@@ -586,7 +591,7 @@ test "environment: suffix autoescape reload and streaming output" {
 
 ///|
 test "whitespace: raw tags honor explicit trim markers" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "raw-trim.html", "before   {%- raw -%}\n  {{ untouched }}  \n{%- endraw -%}   after",
   )
@@ -602,7 +607,7 @@ test "property: generated template text never panics" {
     '{', '}', '%', '#', '[', ']', '(', ')', '\'', '"', '|', '~', 'a', '0', ' ', '\n',
     '你',
   ]
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   let mut state = 17
   for case_index in 0..<512 {
     let chars : Array[Char] = []
@@ -623,8 +628,10 @@ test "property: generated template text never panics" {
 
 ///|
 test "sandbox: forces escaping and restricts extension execution" {
-  let environment = Environment::new()
-  environment.set_options(RenderOptions::default().with_sandbox(true))
+  let environment = @moonjinja.Environment::new()
+  environment.set_options(
+    @moonjinja.RenderOptions::default().with_sandbox(true),
+  )
   environment.add_function("secret", _ => Ok(StrValue("<secret>")))
   environment.add_template("sandbox.html", "{{ value }}|{{ secret() }}")
   let mut denied = false
@@ -648,9 +655,9 @@ test "sandbox: forces escaping and restricts extension execution" {
 
 ///|
 test "features: optional language groups fail during compilation" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.set_options(
-    RenderOptions::default().with_features(false, false, false),
+    @moonjinja.RenderOptions::default().with_features(false, false, false),
   )
   for
     source in [
@@ -666,23 +673,27 @@ test "features: optional language groups fail during compilation" {
 
 ///|
 test "errors: diagnostics expose source spans and include trace" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("included-error.html", "{{ missing }}")
   environment.add_template(
     "root-error.html", "{% include \"included-error.html\" %}",
   )
-  ignore(environment.render("root-error.html", Json::empty_object())) catch {
+  try environment.render("root-error.html", Json::empty_object()) catch {
     error => {
       let diagnostic = error.diagnostic()
-      assert_eq(diagnostic.stage(), ErrorStage::Render)
+      assert_eq(diagnostic.stage(), @moonjinja.ErrorStage::Render)
       assert_eq(diagnostic.template_trace(), [
         "root-error.html", "included-error.html",
       ])
       assert_eq(diagnostic.template_name(), Some("included-error.html"))
     }
+  } noraise {
+    _ => fail("expected an undefined variable error in the included template")
   }
 
-  environment.add_template("located-error.html", "line one\n{{ ( }}") catch {
+  try
+    environment.add_template("located-error.html", "line one\n{{ ( }}")
+  catch {
     error => {
       guard error.diagnostic().span() is Some(span) else {
         fail("expected source span")
@@ -690,15 +701,17 @@ test "errors: diagnostics expose source spans and include trace" {
       assert_eq(span.line, 2)
       assert_true(span.start > 0)
     }
+  } noraise {
+    _ => fail("expected an unmatched parenthesis error")
   }
 }
 
 ///|
 test "loader: version token automatically refreshes environment renders" {
-  let environment = Environment::new()
-  let source : Ref[String] = { val: "first" }
-  let version : Ref[String] = { val: "1" }
-  let loads : Ref[Int] = { val: 0 }
+  let environment = @moonjinja.Environment::new()
+  let source : Ref[String] = { val: "first", }
+  let version : Ref[String] = { val: "1", }
+  let loads : Ref[Int32] = { val: 0, }
   environment.set_versioned_loader(_ => {
     loads.val += 1
     Ok((source.val, version.val))
@@ -719,9 +732,9 @@ test "loader: version token automatically refreshes environment renders" {
 
 ///|
 test "whitespace: environment controls do not rewrite raw contents" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.set_options(
-    RenderOptions::default().with_whitespace_control(true, true),
+    @moonjinja.RenderOptions::default().with_whitespace_control(true, true),
   )
   environment.add_template(
     "raw-environment.html", "{% raw %}\n  {% if true %}\nX\n{% endraw %}\nafter",
@@ -734,7 +747,7 @@ test "whitespace: environment controls do not rewrite raw contents" {
 
 ///|
 test "whitespace: comment tags honor explicit trim markers" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template(
     "comment-trim.html", "before   {#- hidden -#}   after",
   )

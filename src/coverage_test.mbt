@@ -1,6 +1,6 @@
 ///|
-fn render_source(source : String) -> String raise JinjaError {
-  let environment = Environment::new()
+fn render_source(source : String) -> String raise @moonjinja.JinjaError {
+  let environment = @moonjinja.Environment::new()
   environment.add_template("test.html", source)
   environment.render("test.html", Json::empty_object())
 }
@@ -27,13 +27,15 @@ test "builtins: all filters have representative successful values" {
     "{{ {a: 1, b: 2} | length }}|{{ [] | first | default(\"none\") }}|" +
     "{{ [] | last | default(\"none\") }}|{{ null | default }}",
   )
-  assert_eq(output, "ab|AB|2|1-2-3|xbx|4|5|321|4|1.5|12|2|none|none|")
+  assert_eq(output, "ab|AB|2|1-2-3|xbx|4|5|321|4|1.5|12|2|none|none|None")
 }
 
 ///|
 test "builtins: safe escape aliases and safe-preserving filters" {
-  let environment = Environment::new()
-  environment.set_options(RenderOptions::default().with_autoescape(true))
+  let environment = @moonjinja.Environment::new()
+  environment.set_options(
+    @moonjinja.RenderOptions::default().with_autoescape(true),
+  )
   environment.add_template(
     "escape.html",
     "{{ \"<&>\\\"'\" }}|{{ \"<b>safe</b>\" | safe | upper }}|" +
@@ -44,7 +46,7 @@ test "builtins: safe escape aliases and safe-preserving filters" {
   )
   assert_eq(
     environment.render("escape.html", Json::empty_object()),
-    "&lt;&amp;&gt;&quot;&apos;|<B>SAFE</B>|&lt;i&gt;x&lt;/i&gt;|" +
+    "&lt;&amp;&gt;&#34;&#39;|<B>SAFE</B>|&lt;i&gt;x&lt;/i&gt;|" +
     "&lt;u&gt;x&lt;/u&gt;|A|abc|a/b|xbx",
   )
 }
@@ -58,7 +60,7 @@ test "builtins: range list and tests cover argument variants" {
     "{{ [1] is iterable }}|{{ {a: 1} is mapping }}|{{ null is none }}|" +
     "{{ 4 is even }}|{{ missing is undefined }}",
   )
-  assert_eq(output, "2,3,4|5,3,1|3|true|true|true|true|true|true|true|true")
+  assert_eq(output, "2,3,4|5,3,1|3|True|True|True|True|True|True|True|True")
 }
 
 ///|
@@ -74,14 +76,14 @@ test "expressions: arithmetic comparison truthiness and membership variants" {
   )
   assert_eq(
     output,
-    "9|5|14|3.5|3|1|true|true|true|true|true|1|3|1.5|1|1.5|" +
-    "1.5|1.5|ab|true|true|true|false|true|true|true|true",
+    "9|5|14|3.5|3|1|True|True|True|True|True|1.0|3.0|1.5|1.0|1.5|" +
+    "1.5|1.5|ab|True|True|True|False|True|True|True|True",
   )
 }
 
 ///|
 test "control flow: with break continue explicit include context and strip markers" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("part.html", "{{ value }}")
   environment.add_template(
     "flow.html",
@@ -131,21 +133,21 @@ test "invalid syntax returns lexer or parser errors" {
 
 ///|
 test "public values and error metadata cover both conversion branches" {
-  assert_eq(Value::StrValue("x").as_string(), Some("x"))
-  assert_eq(Value::SafeStr("x").as_string(), Some("x"))
-  assert_eq(Value::IntValue(1).as_string(), None)
-  assert_eq(Value::IntValue(1).as_int(), Some(1))
-  assert_eq(Value::StrValue("1").as_int(), None)
-  let parser_error = JinjaError::ParseError("syntax")
-  let render_error = JinjaError::RenderError("runtime")
-  assert_eq(parser_error.stage(), ErrorStage::Parser)
-  assert_eq(render_error.stage(), ErrorStage::Render)
+  assert_eq(@moonjinja.Value::StrValue("x").as_string(), Some("x"))
+  assert_eq(@moonjinja.Value::SafeStr("x").as_string(), Some("x"))
+  assert_eq(@moonjinja.Value::IntValue(1).as_string(), None)
+  assert_eq(@moonjinja.Value::IntValue(1).as_int(), Some(1))
+  assert_eq(@moonjinja.Value::StrValue("1").as_int(), None)
+  let parser_error = @moonjinja.JinjaError::ParseError("syntax")
+  let render_error = @moonjinja.JinjaError::RenderError("runtime")
+  assert_eq(parser_error.stage(), @moonjinja.ErrorStage::Parser)
+  assert_eq(render_error.stage(), @moonjinja.ErrorStage::Render)
   assert_eq(render_error.message(), "runtime")
 }
 
 ///|
 test "environment: removed extensions and loader errors fail predictably" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_filter("custom", (value, _args) => Ok(value))
   environment.add_function("custom", _args => Ok(IntValue(1)))
   environment.add_test("custom", (_value, _args) => Ok(true))
@@ -165,7 +167,7 @@ test "environment: removed extensions and loader errors fail predictably" {
 
 ///|
 test "environment: unsafe logical template names are rejected" {
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   for
     name in [
       "", "/absolute.html", "../parent.html", "a/../parent.html", "C:/drive.html",
@@ -180,7 +182,7 @@ test "environment: unsafe logical template names are rejected" {
 
 ///|
 test "environment: inheritance cycles and fuel exhaustion fail closed" {
-  let cyclic = Environment::new()
+  let cyclic = @moonjinja.Environment::new()
   cyclic.add_template("a.html", "{% extends \"b.html\" %}")
   cyclic.add_template("b.html", "{% extends \"a.html\" %}")
   let mut cycle_failed = false
@@ -189,8 +191,10 @@ test "environment: inheritance cycles and fuel exhaustion fail closed" {
   }
   assert_true(cycle_failed)
 
-  let fuel_limited = Environment::new()
-  fuel_limited.set_options(RenderOptions::default().with_limits(1, 10, 100))
+  let fuel_limited = @moonjinja.Environment::new()
+  fuel_limited.set_options(
+    @moonjinja.RenderOptions::default().with_limits(1, 10, 100),
+  )
   fuel_limited.add_template("fuel.html", "{{ 1 + 2 }}")
   let mut fuel_failed = false
   ignore(fuel_limited.render("fuel.html", Json::empty_object())) catch {
@@ -204,7 +208,7 @@ test "multi-template: structural macro and extends rules are enforced" {
   assert_true(source_fails("{% macro x(a, a) %}x{% endmacro %}"))
   assert_true(source_fails("{% macro x(a=1, b) %}x{% endmacro %}"))
 
-  let environment = Environment::new()
+  let environment = @moonjinja.Environment::new()
   environment.add_template("base.html", "<{% block body %}base{% endblock %}>")
   environment.add_template(
     "child.html", "\n  {% extends \"base.html\" %}{% block body %}child{% endblock %}",
@@ -251,14 +255,16 @@ test "builtins: collection text constructor and type helpers" {
     "{{ [1] is sequence }}|{{ 6 is divisibleby(3) }}",
   )
   assert_eq(
-    output, "Hello|Hello_World|3|1,2,3|6|1|3||fallback|42|true|true|true|true|true|true",
+    output, "Hello|Hello_World|3|1,2,3|6|1|3|None|fallback|42|True|True|True|True|True|True",
   )
 }
 
 ///|
 test "builtins: map projections safe values and numeric variants" {
-  let environment = Environment::new()
-  environment.set_options(RenderOptions::default().with_autoescape(true))
+  let environment = @moonjinja.Environment::new()
+  environment.set_options(
+    @moonjinja.RenderOptions::default().with_autoescape(true),
+  )
   environment.add_template(
     "more-builtins.html",
     "{{ {a: 1, b: 2}|keys|length }}|{{ {a: 1, b: 2}|values|sum }}|" +
@@ -268,6 +274,58 @@ test "builtins: map projections safe values and numeric variants" {
   )
   assert_eq(
     environment.render("more-builtins.html", Json::empty_object()),
-    "2|3|2|&lt;x&gt;|0.25|8|true|true|true",
+    "2|3|2|&lt;x&gt;|0.25|8.0|True|True|True",
   )
+}
+
+///|
+test "unary signs bind before filters and not binds after comparisons" {
+  assert_eq(
+    render_source(
+      "{{ -5|abs }}|{{ -[2,3][1]|abs }}|{{ 'yes' if not 1 == 2 else 'no' }}|{{ not 2 in [2] and true }}",
+    ),
+    "5|3|yes|False",
+  )
+}
+
+///|
+test "sort honors direction and preserves relative order for equal keys" {
+  assert_eq(
+    render_source(
+      "{{ [3,1,2.5]|sort(true)|join(',') }}|{{ ['Bob','ada','Ada']|sort|join(',') }}|{{ ['a','B']|sort(false,true)|join(',') }}",
+    ),
+    "3,2.5,1|ada,Ada,Bob|B,a",
+  )
+  assert_true(source_fails("{{ [1, '2']|sort }}"))
+  assert_true(source_fails("{{ [1]|sort(1) }}"))
+}
+
+///|
+test "replace limits honor zero, repeated matches and Unicode boundaries" {
+  assert_eq(
+    render_source(
+      "{{ 'banana'|replace('a','A',1) }}|{{ 'aaa'|replace('a','b',2) }}|{{ 'x'|replace('x','y',0) }}|{{ '😸a'|replace('','.',2) }}|{{ 'aaa'|replace('a','b',-1) }}",
+    ),
+    "bAnana|bba|x|.😸.a|bbb",
+  )
+  assert_true(source_fails("{{ 'a'|replace('a','b','1') }}"))
+}
+
+///|
+test "built-in errors retain the failed operation and its expected input" {
+  try render_source("{{ 42|reverse }}") catch {
+    RenderError(msg) => {
+      assert_true(msg.contains("reverse"))
+      assert_true(msg.contains("list"))
+    }
+    e => raise e
+  } noraise {
+    _ => fail("expected reverse to reject a number")
+  }
+  try render_source("{{ range(1, 3, 0) }}") catch {
+    RenderError(msg) => assert_true(msg.contains("step"))
+    e => raise e
+  } noraise {
+    _ => fail("expected an error for zero step")
+  }
 }

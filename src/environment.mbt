@@ -1,29 +1,29 @@
 ///|
-pub struct RenderOptions {
-  priv autoescape : Bool
-  priv trim_blocks : Bool
-  priv lstrip_blocks : Bool
-  priv strict_undefined : Bool
-  priv fuel : Int
-  priv max_recursion : Int
-  priv max_output_size : Int
-  priv max_template_size : Int
-  priv max_range_size : Int
-  priv max_parse_depth : Int
-  priv max_include_depth : Int
-  priv max_cache_size : Int
-  priv sandboxed : Bool
-  priv enable_macros : Bool
-  priv enable_multi_template : Bool
-  priv enable_loop_controls : Bool
+struct RenderOptions {
+  autoescape : Bool
+  trim_blocks : Bool
+  lstrip_blocks : Bool
+  strict_undefined : Bool
+  fuel : Int32
+  max_recursion : Int32
+  max_output_size : Int32
+  max_template_size : Int32
+  max_range_size : Int32
+  max_parse_depth : Int32
+  max_include_depth : Int32
+  max_cache_size : Int32
+  sandboxed : Bool
+  enable_macros : Bool
+  enable_multi_template : Bool
+  enable_loop_controls : Bool
 }
 
 ///|
 /// Read-only metadata passed to context-aware extensions.
-pub struct ExtensionContext {
-  priv template_name : String
-  priv autoescape : Bool
-  priv sandboxed : Bool
+struct ExtensionContext {
+  template_name : String
+  autoescape : Bool
+  sandboxed : Bool
 }
 
 ///|
@@ -68,7 +68,7 @@ pub fn RenderOptions::with_autoescape(
   self : RenderOptions,
   enabled : Bool,
 ) -> RenderOptions {
-  { ..self, autoescape: enabled }
+  { ..self, autoescape: enabled, }
 }
 
 ///|
@@ -77,7 +77,7 @@ pub fn RenderOptions::with_whitespace_control(
   trim_blocks : Bool,
   lstrip_blocks : Bool,
 ) -> RenderOptions {
-  { ..self, trim_blocks, lstrip_blocks }
+  { ..self, trim_blocks, lstrip_blocks, }
 }
 
 ///|
@@ -85,42 +85,42 @@ pub fn RenderOptions::with_strict_undefined(
   self : RenderOptions,
   enabled : Bool,
 ) -> RenderOptions {
-  { ..self, strict_undefined: enabled }
+  { ..self, strict_undefined: enabled, }
 }
 
 ///|
 pub fn RenderOptions::with_limits(
   self : RenderOptions,
-  fuel : Int,
-  max_recursion : Int,
-  max_output_size : Int,
+  fuel : Int32,
+  max_recursion : Int32,
+  max_output_size : Int32,
 ) -> RenderOptions {
-  { ..self, fuel, max_recursion, max_output_size }
+  { ..self, fuel, max_recursion, max_output_size, }
 }
 
 ///|
 pub fn RenderOptions::with_compile_limits(
   self : RenderOptions,
-  max_template_size : Int,
-  max_range_size : Int,
+  max_template_size : Int32,
+  max_range_size : Int32,
 ) -> RenderOptions {
-  { ..self, max_template_size, max_range_size }
+  { ..self, max_template_size, max_range_size, }
 }
 
 ///|
 pub fn RenderOptions::with_structural_limits(
   self : RenderOptions,
-  max_parse_depth : Int,
-  max_include_depth : Int,
+  max_parse_depth : Int32,
+  max_include_depth : Int32,
 ) -> RenderOptions {
-  { ..self, max_parse_depth, max_include_depth }
+  { ..self, max_parse_depth, max_include_depth, }
 }
 
 ///|
 /// Set the parsed-template cache capacity. Zero disables the cache.
 pub fn RenderOptions::with_cache_capacity(
   self : RenderOptions,
-  max_cache_size : Int,
+  max_cache_size : Int32,
 ) -> RenderOptions {
   { ..self, max_cache_size, }
 }
@@ -131,15 +131,7 @@ pub fn RenderOptions::with_sandbox(
   self : RenderOptions,
   enabled : Bool,
 ) -> RenderOptions {
-  {
-    ..self,
-    sandboxed: enabled,
-    autoescape: if enabled {
-      true
-    } else {
-      self.autoescape
-    },
-  }
+  { ..self, sandboxed: enabled, }
 }
 
 ///|
@@ -159,48 +151,45 @@ pub fn RenderOptions::with_features(
 }
 
 ///|
-pub struct Environment {
-  priv sources : Map[String, String]
-  priv compiled : Map[String, Template]
-  priv cache_order : Array[String]
-  priv loader_sources : Map[String, Bool]
-  priv loader_versions : Map[String, String]
-  priv filters : Map[String, (Value, Array[Value]) -> Result[Value, String]]
-  priv functions : Map[String, (Array[Value]) -> Result[Value, String]]
-  priv tests : Map[String, (Value, Array[Value]) -> Result[Bool, String]]
-  priv context_filters : Map[
-    String,
-    (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[
-      Value,
-      String,
-    ],
-  ]
-  priv context_functions : Map[
-    String,
-    (ExtensionContext, Array[Value], Map[String, Value]) -> Result[
-      Value,
-      String,
-    ],
-  ]
-  priv context_tests : Map[
-    String,
-    (ExtensionContext, Value, Array[Value], Map[String, Value]) -> Result[
-      Bool,
-      String,
-    ],
-  ]
-  priv restricted_extensions : Map[String, Bool]
-  priv loader : Ref[((String) -> Result[String, String])?]
-  priv versioned_loader : Ref[((String) -> Result[(String, String), String])?]
-  priv autoescape_callback : Ref[((String) -> Bool)?]
-  priv options : Ref[RenderOptions]
+#derive(Eq, Hash)
+priv enum ExtensionKind {
+  Filter
+  Function
+  Test
 }
 
 ///|
-pub struct CompiledTemplate {
-  priv environment : Environment
-  priv name : String
-  priv template : Template
+struct Environment {
+  filters : Map[
+    String,
+    (EngineState, Value, Array[Value], Map[String, Value]) -> Value raise JinjaError,
+  ]
+  sources : Map[String, String]
+  compiled : Map[String, Template]
+  cache_order : Array[String]
+  loader_sources : Map[String, Bool]
+  loader_versions : Map[String, String]
+  functions : Map[
+    String,
+    (EngineState, Array[Value], Map[String, Value]) -> Value raise JinjaError,
+  ]
+  tests : Map[
+    String,
+    (EngineState, Value, Array[Value], Map[String, Value]) -> Bool raise JinjaError,
+  ]
+  // Only host extensions have an entry. Approval must not remove copy isolation.
+  sandbox_permissions : Map[(ExtensionKind, String), Bool]
+  loader : Ref[((String) -> Result[String, String])?]
+  versioned_loader : Ref[((String) -> Result[(String, String), String])?]
+  autoescape_callback : Ref[((String) -> Bool)?]
+  options : Ref[RenderOptions]
+}
+
+///|
+struct CompiledTemplate {
+  environment : Environment
+  name : String
+  template : Template
 }
 
 ///|
@@ -214,17 +203,13 @@ pub fn Environment::new() -> Environment {
     filters: Map([]),
     functions: Map([]),
     tests: Map([]),
-    context_filters: Map([]),
-    context_functions: Map([]),
-    context_tests: Map([]),
-    restricted_extensions: Map([]),
-    loader: { val: None },
-    versioned_loader: { val: None },
-    autoescape_callback: { val: None },
-    options: { val: RenderOptions::default() },
+    sandbox_permissions: Map([]),
+    loader: { val: None, },
+    versioned_loader: { val: None, },
+    autoescape_callback: { val: None, },
+    options: { val: RenderOptions::default(), },
   }
   environment.install_builtins()
-  environment.restricted_extensions.clear()
   environment
 }
 
@@ -234,9 +219,7 @@ pub fn Environment::set_options(
   options : RenderOptions,
 ) -> Unit {
   self.options.val = options
-  // Compiled text depends on block whitespace policy.
-  self.compiled.clear()
-  self.cache_order.clear()
+  self.clear_cache()
 }
 
 ///|
@@ -249,13 +232,13 @@ fn Environment::options_for(
   self : Environment,
   template_name : String,
 ) -> RenderOptions {
+  let options = self.options.val
+  if options.sandboxed {
+    return { ..options, autoescape: true, }
+  }
   match self.autoescape_callback.val {
-    Some(select) =>
-      {
-        ..self.options.val,
-        autoescape: self.options.val.sandboxed || select(template_name),
-      }
-    None => self.options.val
+    Some(select) => { ..options, autoescape: select(template_name), }
+    None => options
   }
 }
 
@@ -278,13 +261,7 @@ pub fn Environment::set_loader(
   self : Environment,
   loader : (String) -> Result[String, String],
 ) -> Unit {
-  for name in self.loader_sources.keys().to_array() {
-    self.sources.remove(name)
-    self.compiled.remove(name)
-    self.remove_cache_order(name)
-  }
-  self.loader_sources.clear()
-  self.loader_versions.clear()
+  self.clear_loader_cache()
   self.loader.val = Some(loader)
   self.versioned_loader.val = None
 }
@@ -296,22 +273,24 @@ pub fn Environment::set_versioned_loader(
   self : Environment,
   loader : (String) -> Result[(String, String), String],
 ) -> Unit {
-  for name in self.loader_sources.keys().to_array() {
-    self.sources.remove(name)
-    self.compiled.remove(name)
-    self.remove_cache_order(name)
-  }
-  self.loader_sources.clear()
-  self.loader_versions.clear()
+  self.clear_loader_cache()
   self.loader.val = None
   self.versioned_loader.val = Some(loader)
 }
 
 ///|
-/// Clear parsed templates while preserving registered source strings.
+fn Environment::clear_loader_cache(self : Environment) -> Unit {
+  for name in self.loader_sources.keys().to_array() {
+    self.reload_template(name)
+  }
+}
+
+///|
+/// Drop compiled templates and loader results, preserving registered sources.
 pub fn Environment::clear_cache(self : Environment) -> Unit {
   self.compiled.clear()
   self.cache_order.clear()
+  self.clear_loader_cache()
 }
 
 ///|
@@ -341,14 +320,18 @@ pub fn Environment::add_filter(
   name : String,
   filter : (Value, Array[Value]) -> Result[Value, String],
 ) -> Unit {
-  self.filters[name] = filter
-  self.restricted_extensions[name] = true
+  self.add_context_filter(name, (_, v, args, kwargs) => {
+    if !kwargs.is_empty() {
+      return Err("Filter does not accept keyword arguments: " + name)
+    }
+    filter(v, args)
+  })
 }
 
 ///|
 pub fn Environment::remove_filter(self : Environment, name : String) -> Unit {
   self.filters.remove(name)
-  self.context_filters.remove(name)
+  self.sandbox_permissions.remove((Filter, name))
 }
 
 ///|
@@ -360,8 +343,19 @@ pub fn Environment::add_context_filter(
     String,
   ],
 ) -> Unit {
-  self.context_filters[name] = filter
-  self.restricted_extensions[name] = true
+  self.filters[name] = (state, v, args, kwargs) => {
+    let result = filter(
+      extension_context(state),
+      deep_clone_value(state, v),
+      args.map(arg => deep_clone_value(state, arg)),
+      deep_clone_map(state, kwargs),
+    )
+    match result {
+      Ok(output) => deep_clone_value(state, output)
+      Err(message) => raise RenderError(message)
+    }
+  }
+  self.sandbox_permissions[(Filter, name)] = false
 }
 
 ///|
@@ -370,14 +364,18 @@ pub fn Environment::add_function(
   name : String,
   function : (Array[Value]) -> Result[Value, String],
 ) -> Unit {
-  self.functions[name] = function
-  self.restricted_extensions[name] = true
+  self.add_context_function(name, (_, args, kwargs) => {
+    if !kwargs.is_empty() {
+      return Err("Function does not accept keyword arguments: " + name)
+    }
+    function(args)
+  })
 }
 
 ///|
 pub fn Environment::remove_function(self : Environment, name : String) -> Unit {
   self.functions.remove(name)
-  self.context_functions.remove(name)
+  self.sandbox_permissions.remove((Function, name))
 }
 
 ///|
@@ -389,8 +387,18 @@ pub fn Environment::add_context_function(
     String,
   ],
 ) -> Unit {
-  self.context_functions[name] = function
-  self.restricted_extensions[name] = true
+  self.functions[name] = (state, args, kwargs) => {
+    let result = function(
+      extension_context(state),
+      args.map(arg => deep_clone_value(state, arg)),
+      deep_clone_map(state, kwargs),
+    )
+    match result {
+      Ok(output) => deep_clone_value(state, output)
+      Err(message) => raise RenderError(message)
+    }
+  }
+  self.sandbox_permissions[(Function, name)] = false
 }
 
 ///|
@@ -399,14 +407,18 @@ pub fn Environment::add_test(
   name : String,
   test_function : (Value, Array[Value]) -> Result[Bool, String],
 ) -> Unit {
-  self.tests[name] = test_function
-  self.restricted_extensions[name] = true
+  self.add_context_test(name, (_, v, args, kwargs) => {
+    if !kwargs.is_empty() {
+      return Err("Test does not accept keyword arguments: " + name)
+    }
+    test_function(v, args)
+  })
 }
 
 ///|
 pub fn Environment::remove_test(self : Environment, name : String) -> Unit {
   self.tests.remove(name)
-  self.context_tests.remove(name)
+  self.sandbox_permissions.remove((Test, name))
 }
 
 ///|
@@ -418,17 +430,66 @@ pub fn Environment::add_context_test(
     String,
   ],
 ) -> Unit {
-  self.context_tests[name] = test_function
-  self.restricted_extensions[name] = true
+  self.tests[name] = (state, v, args, kwargs) => {
+    let result = test_function(
+      extension_context(state),
+      deep_clone_value(state, v),
+      args.map(arg => deep_clone_value(state, arg)),
+      deep_clone_map(state, kwargs),
+    )
+    match result {
+      Ok(pass) => pass
+      Err(message) => raise RenderError(message)
+    }
+  }
+  self.sandbox_permissions[(Test, name)] = false
 }
 
 ///|
-/// Allow a registered extension to execute while sandbox mode is enabled.
+/// Allow a single registered filter, without approving tests or functions with the same name.
+pub fn Environment::allow_filter_in_sandbox(
+  self : Environment,
+  name : String,
+) -> Unit {
+  self.approve(Filter, name)
+}
+
+///|
+pub fn Environment::allow_function_in_sandbox(
+  self : Environment,
+  name : String,
+) -> Unit {
+  self.approve(Function, name)
+}
+
+///|
+pub fn Environment::allow_test_in_sandbox(
+  self : Environment,
+  name : String,
+) -> Unit {
+  self.approve(Test, name)
+}
+
+///|
+fn Environment::approve(
+  self : Environment,
+  kind : ExtensionKind,
+  name : String,
+) -> Unit {
+  if self.sandbox_permissions.contains((kind, name)) {
+    self.sandbox_permissions[(kind, name)] = true
+  }
+}
+
+///|
+/// Allow all currently registered extensions with this name.
 pub fn Environment::allow_extension_in_sandbox(
   self : Environment,
   name : String,
 ) -> Unit {
-  self.restricted_extensions.remove(name)
+  for kind in [ExtensionKind::Filter, Test, Function] {
+    self.approve(kind, name)
+  }
 }
 
 ///|
@@ -442,6 +503,7 @@ pub fn Environment::add_template(
   self.sources[name] = source
   self.cache_template(name, template)
   self.loader_sources.remove(name)
+  self.loader_versions.remove(name)
 }
 
 ///|
@@ -680,7 +742,7 @@ fn lstrip_block_indentation(out : Array[Char]) -> Unit {
 }
 
 ///|
-fn skip_one_newline(chars : Array[Char], start : Int) -> Int {
+fn skip_one_newline(chars : Array[Char], start : Int32) -> Int32 {
   let mut index = start
   if index < chars.length() && chars[index] == '\r' {
     index += 1
@@ -699,7 +761,7 @@ pub fn Environment::get_template(
   name : String,
 ) -> CompiledTemplate raise JinjaError {
   let template = self.resolve_template(name)
-  { environment: self, name, template }
+  { environment: self, name, template, }
 }
 
 ///|
@@ -724,7 +786,10 @@ pub fn CompiledTemplate::render_json(
   self : CompiledTemplate,
   value : Json,
 ) -> String raise JinjaError {
-  let context = context_from_json(value)
+  let context = context_from_json(
+    value,
+    self.environment.options().max_recursion,
+  )
   render_compiled(self.template, context, self.environment, self.name)
 }
 
@@ -735,7 +800,10 @@ pub fn CompiledTemplate::render_json_to(
   value : Json,
   write : (String) -> Unit,
 ) -> Unit raise JinjaError {
-  let context = context_from_json(value)
+  let context = context_from_json(
+    value,
+    self.environment.options().max_recursion,
+  )
   render_compiled_to(self.template, context, self.environment, self.name, write)
 }
 
@@ -750,39 +818,39 @@ pub fn[T : ToJson] CompiledTemplate::render_to(
 }
 
 ///|
-fn context_from_json(value : Json) -> Map[String, Value] {
+fn context_from_json(
+  value : Json,
+  depth : Int32,
+) -> Map[String, Value] raise JinjaError {
   match value {
     Object(entries) => {
       let context : Map[String, Value] = Map([])
       for key, item in entries {
-        context[key] = value_from_json(item)
+        context[key] = value_from_json(item, depth)
       }
       context
     }
-    _ => { "value": value_from_json(value) }
+    _ => { "value": value_from_json(value, depth) }
   }
 }
 
 ///|
-fn value_from_json(value : Json) -> Value {
+fn value_from_json(value : Json, depth : Int32) -> Value raise JinjaError {
+  if depth < 0 {
+    raise RenderError("Context recursion limit exceeded")
+  }
   match value {
     Null => Value::Null
     True => BoolValue(true)
     False => BoolValue(false)
-    Number(number, repr~) => {
-      ignore(repr)
-      if number == number.trunc() {
-        IntValue(number.to_int())
-      } else {
-        DoubleValue(number)
-      }
-    }
+    Number(number, ..) => number_value(number)
     String(text) => StrValue(text)
-    Array(items) => ListValue(items.map(value_from_json))
+    Array(items) =>
+      ListValue(items.map(item => value_from_json(item, depth - 1)))
     Object(entries) => {
       let result : Map[String, Value] = Map([])
       for key, item in entries {
-        result[key] = value_from_json(item)
+        result[key] = value_from_json(item, depth - 1)
       }
       MapValue(result)
     }
@@ -794,7 +862,7 @@ fn validate_template_name(name : String) -> Unit raise JinjaError {
   if name == "" {
     raise RenderError("Template name cannot be empty")
   }
-  let unified = name.replace(old="\\", new="/")
+  let unified = name.replace_all(old="\\", new="/")
   if unified.has_prefix("/") {
     raise RenderError("Absolute template names are not allowed")
   }

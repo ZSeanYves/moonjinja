@@ -1,0 +1,15 @@
+target/
+_build/
+.mooncakes/
+.DS_Store
+.github/
+.vscode/
+codecov.yml
+tools/
+tests/
+src/differential/
+src/*_test.mbt
+src/*_wbtest.mbt
+docs/MAINTENANCE_PLAN.md
+docs/AUDIT_*.md
+docs/RELEASE_CHECKLIST.md
