@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/random",
   "Arcelyth/html_escape",
   "moonbit-community/ucd",
+  "moonbit-community/decimal",
   "moonbitlang/core/math",
   "moonbitlang/core/string",
 }

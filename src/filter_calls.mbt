@@ -75,7 +75,7 @@ fn Environment::install_filters(self : Environment) -> Unit {
   self.simple_filter("first", builtin_first)
   self.simple_filter("last", builtin_last)
   self.simple_filter("reverse", builtin_reverse)
-  self.simple_filter("abs", builtin_abs)
+  self.builtin("abs", [], builtin_abs)
   self.simple_filter("length", builtin_length)
   self.simple_filter("count", builtin_length)
   self.builtin("trim", [("chars", Null)], (state, v, args) => {
@@ -290,8 +290,7 @@ fn select_filter(
 ///|
 #derive(Eq, Hash)
 priv enum SortKey {
-  Numeric(Double)
-  Precise(Fixed)
+  Numeric(@decimal.Decimal)
   Text(String)
   Empty
 }
@@ -300,26 +299,16 @@ priv enum SortKey {
 fn SortKey::compare(self : SortKey, other : SortKey) -> Int32 {
   match (self, other) {
     (Text(a), Text(b)) => compare_text(a, b)
-    (Numeric(a), Numeric(b)) => a.compare(b)
-    (Precise(a), Precise(b)) => a.compare(b)
-    (Precise(a), Numeric(b)) =>
-      if b.is_finite() {
-        a.compare(exact_float(b))
-      } else {
-        0.0.compare(b)
-      }
-    (Numeric(a), Precise(b)) =>
-      if a.is_finite() {
-        exact_float(a).compare(b)
-      } else {
-        a.compare(0.0)
-      }
+    (Numeric(a), Numeric(b)) if a.is_nan() || b.is_nan() => 0
+    (Numeric(a), Numeric(b)) => if a < b { -1 } else if a > b { 1 } else { 0 }
     _ => 0
   }
 }
 
 ///|
 fn sort_key(
+  state : EngineState,
+  size : Int32,
   value : Value,
   sensitive : Bool,
   name : String,
@@ -327,17 +316,15 @@ fn sort_key(
   match value {
     StrValue(s) | SafeStr(s) =>
       Text(if sensitive { s } else { change_case(s, false) })
-    IntValue(n) => Numeric(n.to_double())
-    DoubleValue(n) => Numeric(n)
-    ObjectValue(Wide(_) | Decimal(_)) if value.as_fixed() is Some(q) => {
-      if numeric_input(value) is Some(n) &&
-        n.is_finite() &&
-        q.compare(exact_float(n)) == 0 {
-        return Numeric(n)
+    _ if numeric_decimal(value) is Some(n) => {
+      if n.is_nan() &&
+        value is ObjectValue(Decimal(_)) &&
+        name != "unique" &&
+        size > 1 {
+        state.decimal.signal(InvalidOperation)
       }
-      Precise(q.normalized(0))
+      Numeric(n)
     }
-    BoolValue(b) => Numeric(if b { 1.0 } else { 0.0 })
     Null if name == "unique" => Empty
     _ => raise RenderError("Invalid key for " + name)
   }
@@ -365,6 +352,7 @@ fn ordered_filter(
       state.consume(1)
       state.consume(items.length())
       ordered = sort_rows(
+        state,
         ordered,
         attribute_path(StrValue(field.to_owned())),
         sensitive,
@@ -375,14 +363,34 @@ fn ordered_filter(
   }
   let path = attribute_path(attr)
   if name == "sort" {
-    return ListValue(sort_rows(items, path, sensitive, reverse))
+    return ListValue(sort_rows(state, items, path, sensitive, reverse))
   }
   let key = fn(item : Value) -> SortKey raise JinjaError {
-    sort_key(attribute_key(item, path), sensitive, name)
+    sort_key(state, items.length(), attribute_key(item, path), sensitive, name)
   }
   if name == "unique" {
     let seen : @hashset.HashSet[SortKey] = HashSet([], capacity=items.length())
-    return ListValue(items.filter(item => seen.insert_and_check(key(item))))
+    // NaNs only match the same object, even when their payloads are equal.
+    let nan_keys : Array[Value] = []
+    return ListValue(
+      items.filter(item => {
+        let value = attribute_key(item, path)
+        if value is ObjectValue(Decimal(n)) && n.is_nan() {
+          if n.is_signaling() {
+            raise RenderError("TypeError: unhashable signaling NaN")
+          }
+          state.consume(nan_keys.length())
+          if nan_keys.any(prior => physical_equal(prior, value)) {
+            return false
+          }
+          nan_keys.push(value)
+          return true
+        }
+        seen.insert_and_check(
+          sort_key(state, items.length(), value, sensitive, name),
+        )
+      }),
+    )
   }
   if items.is_empty() {
     return Undefined
@@ -405,6 +413,7 @@ fn ordered_filter(
 
 ///|
 fn sort_rows(
+  state : EngineState,
   items : Array[Value],
   path : Array[Value],
   sensitive : Bool,
@@ -412,7 +421,13 @@ fn sort_rows(
 ) -> Array[Value] raise JinjaError {
   let pairs : Array[(SortKey, Value)] = []
   for item in items {
-    let k = sort_key(attribute_key(item, path), sensitive, "sort")
+    let k = sort_key(
+      state,
+      items.length(),
+      attribute_key(item, path),
+      sensitive,
+      "sort",
+    )
     if pairs.get(0) is Some((first, _)) && (k is Text(_)) != (first is Text(_)) {
       raise RenderError("Cannot compare strings and numbers")
     }

@@ -1,5 +1,7 @@
 ///|
 struct RenderOptions {
+  decimal : @decimal.Context
+  decimal_traps : Array[DecimalSignal]
   autoescape : Bool
   trim_blocks : Bool
   lstrip_blocks : Bool
@@ -56,6 +58,8 @@ pub fn ExtensionContext::sandboxed(self : ExtensionContext) -> Bool {
 ///|
 pub fn RenderOptions::default() -> RenderOptions {
   {
+    decimal: python_decimal_context,
+    decimal_traps: default_decimal_traps,
     autoescape: false,
     trim_blocks: false,
     lstrip_blocks: false,
@@ -854,9 +858,10 @@ pub fn CompiledTemplate::render_json(
   self : CompiledTemplate,
   value : Json,
   values~ : Map[String, Value] = {},
+  decimal_flags? : Array[DecimalSignal],
 ) -> String raise JinjaError {
   let output = RenderOutput::Buffered(StringBuilder())
-  self.render_into(value, values, output)
+  self.render_into(value, values, output, decimal_flags)
   output.to_string()
 }
 
@@ -867,8 +872,9 @@ pub fn CompiledTemplate::render_json_to(
   value : Json,
   write : (String) -> Unit,
   values~ : Map[String, Value] = {},
+  decimal_flags? : Array[DecimalSignal],
 ) -> Unit raise JinjaError {
-  self.render_into(value, values, Streaming(write))
+  self.render_into(value, values, Streaming(write), decimal_flags)
 }
 
 ///|

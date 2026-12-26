@@ -131,7 +131,7 @@ fn builtin_map_entries(value : Value, mode : String) -> Value raise JinjaError {
     match mode {
       "keys" => result.push(StrValue(key))
       "values" => result.push(item)
-      _ => result.push(ObjectValue(Tuple([StrValue(key), item], false)))
+      _ => result.push(ObjectValue(Tuple([StrValue(key), item], Plain)))
     }
   }
   ListValue(result)
@@ -223,7 +223,11 @@ fn builtin_reverse(
 }
 
 ///|
-fn builtin_abs(value : Value, _args : Array[Value]) -> Value raise JinjaError {
+fn builtin_abs(
+  state : EngineState,
+  value : Value,
+  _args : Array[Value],
+) -> Value raise JinjaError {
   match value {
     IntValue(number) =>
       if number < 0 {
@@ -233,7 +237,7 @@ fn builtin_abs(value : Value, _args : Array[Value]) -> Value raise JinjaError {
       }
     DoubleValue(number) => DoubleValue(number.abs())
     ObjectValue(Wide(n)) => integer(n.abs())
-    ObjectValue(Decimal(q)) => decimal_value(q.units.abs(), q.places)
+    ObjectValue(Decimal(q)) => state.decimal.result(q.abs(state.decimal.math))
     _ => raise RenderError("abs expects a number")
   }
 }
@@ -338,6 +342,13 @@ fn Environment::install_tests(self : Environment) -> Unit {
       }
       match name {
         "odd" | "even" => {
+          if value is ObjectValue(Decimal(_)) {
+            return values_equal(
+              state,
+              apply_binop(state, value, Mod, IntValue(2)),
+              IntValue(if name == "even" { 0 } else { 1 }),
+            )
+          }
           if value is ObjectValue(Wide(n)) {
             return (n % 2N == 0N) == (name == "even")
           }
@@ -441,6 +452,12 @@ fn Environment::install_tests(self : Environment) -> Unit {
         "in" => contains_value(state, other, value)
         _ =>
           match (value, other) {
+            (ObjectValue(Decimal(_)), _) | (_, ObjectValue(Decimal(_))) =>
+              values_equal(
+                state,
+                apply_binop(state, value, Mod, other),
+                IntValue(0),
+              )
             (IntValue(n), IntValue(d)) if d != 0 =>
               n.to_int64() % d.to_int64() == 0
             (a, b) if a.as_bigint() is Some(n) &&

@@ -3,16 +3,24 @@
 enum TemplateObject {
   Record(HostRecord)
   Wide(@bigint.BigInt)
-  Decimal(Fixed)
+  Decimal(@decimal.Decimal)
+  DecimalContext(DecimalRuntime)
   SilentUndefined // An inline conditional without an else clause.
   FunctionRef(String)
   Method(Value, String)
   Cycler(Array[Value], Ref[Int32])
   Joiner(Value, Ref[Bool])
-  Tuple(Array[Value], Bool) // groupby also exposes named fields.
+  Tuple(Array[Value], TupleKind)
   Module(Map[String, Value])
   Macro(MacroHandle)
   Loop(LoopInfo, Int32)
+}
+
+///|
+priv enum TupleKind {
+  Plain
+  Group
+  DecimalTuple
 }
 
 ///|
@@ -61,7 +69,11 @@ fn TemplateObject::attribute(self : TemplateObject, name : String) -> Value {
             None => Undefined
           }
       }
-    (Decimal(_), "quantize") => ObjectValue(Method(ObjectValue(self), name))
+    (DecimalContext(c), key) => c.attribute(key)
+    (Decimal(_), "real") => ObjectValue(self)
+    (Decimal(_), "imag") => ObjectValue(Decimal(@decimal.Decimal::zero()))
+    (Decimal(_), key) if decimal_methods.contains(key) =>
+      ObjectValue(Method(ObjectValue(self), name))
     (Cycler(items, pos), "current") => items[pos.val]
     (Cycler(_, pos), "pos") => IntValue(pos.val)
     (Cycler(items, _), "items") => ListValue(items)
@@ -69,14 +81,17 @@ fn TemplateObject::attribute(self : TemplateObject, name : String) -> Value {
       ObjectValue(Method(ObjectValue(self), name))
     (Joiner(sep, _), "sep") => sep
     (Joiner(_, used), "used") => BoolValue(used.val)
-    (Tuple([k, _], true), "grouper") => k
-    (Tuple([_, v], true), "list") => v
+    (Tuple([k, _], Group), "grouper") => k
+    (Tuple([_, v], Group), "list") => v
+    (Tuple([v, _, _], DecimalTuple), "sign") => v
+    (Tuple([_, v, _], DecimalTuple), "digits") => v
+    (Tuple([_, _, v], DecimalTuple), "exponent") => v
     (Module(exports), key) => exports.get(key).unwrap_or(Undefined)
     (Loop(info, index), key) => info.field(index, key)
     (Macro(h), "name") => StrValue(h.name)
     (Macro(h), "arguments") =>
       ObjectValue(
-        Tuple(h.signature.params.map(p => Value::StrValue(p.name)), false),
+        Tuple(h.signature.params.map(p => Value::StrValue(p.name)), Plain),
       )
     (Macro(h), "catch_kwargs") => BoolValue(h.signature.usage.kwargs)
     (Macro(h), "catch_varargs") => BoolValue(h.signature.usage.varargs)
@@ -93,6 +108,10 @@ fn get_attribute(
   items~ : Bool = false,
 ) -> Value raise JinjaError {
   match base {
+    ObjectValue(FunctionRef("Decimal")) if name
+      is ("from_float" | "from_number") &&
+      state.environment.functions.contains("Decimal." + name) =>
+      ObjectValue(FunctionRef("Decimal." + name))
     ListValue(_) | ObjectValue(Tuple(_, _)) if name is ("count" | "index") =>
       ObjectValue(Method(base, name))
     StrValue(_) | SafeStr(_) if name
@@ -170,12 +189,10 @@ fn invoke_value(
       items.push(deep_clone_value(state, v))
       return Null
     }
-    ObjectValue(Method(ObjectValue(Decimal(n)), "quantize")) => {
-      guard kwargs.is_empty() && args is [ObjectValue(Decimal(scale))] else {
-        raise RenderError("quantize expects a decimal argument")
-      }
-      return n.quantize(scale.places)
-    }
+    ObjectValue(Method(ObjectValue(Decimal(n)), name)) =>
+      return decimal_method(state.decimal, n, name, args, kwargs)
+    ObjectValue(Method(ObjectValue(DecimalContext(c)), name)) =>
+      return c.invoke(name, args, kwargs, state.options.sandboxed)
     ObjectValue(Macro(handle)) =>
       return invoke_macro(handle, args, kwargs, state)
     ObjectValue(Loop(info, i)) =>

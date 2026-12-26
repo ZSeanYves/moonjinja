@@ -9,7 +9,7 @@ Wasm GC, JavaScript and native targets.
 ## Install
 
 ```sh
-moon add ZSeanYves/moonjinja@0.4.0
+moon add ZSeanYves/moonjinja@0.5.0
 ```
 
 Add the import to your executable package’s `moon.pkg`.
@@ -54,13 +54,28 @@ println(page.render({ "name": "Ada" })) // Moon / Ada
 `RenderOptions::jinja()` prints missing variables as empty strings and strips
 one trailing newline. All 99 Jinja 3.1.6 built-in names have test cases.
 
+## Decimal amounts
+
+Pass amounts as decimal strings to preserve their digits. Enable the Decimal
+globals when a template needs constructors or rounding constants.
+
+```moonbit
+let env = @moonjinja.Environment::new()
+env.add_decimal_globals()
+let page = env.from_string(
+  "{{ price.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) }}",
+)
+let price = @moonjinja.Value::decimal("2.665")
+println(page.render_json(Json::empty_object(), values={ "price": price })) // 2.67
+```
+
+Arithmetic defaults to 28 significant digits and half-even rounding.
+See [upgrading from 0.4.0](CHANGELOG.md#upgrading-from-040) for context
+settings, signals and limits.
+
 ## Porting from Python
 
-Pass typed values with `page.render_json(data, values=...)`. Use
-`Value::decimal("19.9900")` for money and `Value::integer("9007199254740993")`
-for large IDs. When parsing JSON, set `preserve_number_repr=true` to keep integer
-digits and distinguish `2` from `2.0`.
-
-Expose fields and methods with `Value::record` and register extensions in
-MoonBit. See the [migration notes](CHANGELOG.md#upgrading-from-030) for supported
-operations and limits. MoonJinja does not execute Python code.
+Use `Value::integer("9007199254740993")` for large IDs. When parsing JSON,
+set `preserve_number_repr=true` to keep integer digits and distinguish `2` from `2.0`.
+Expose fields and methods with `Value::record` and register
+[extensions](CHANGELOG.md#upgrading-from-030) in MoonBit. MoonJinja does not execute Python code.

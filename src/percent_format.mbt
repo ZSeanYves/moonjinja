@@ -109,9 +109,9 @@ fn builtin_format(
         let n = match arg {
           BoolValue(flag) => if flag { 1N } else { 0N }
           DoubleValue(v) if kind is ('d' | 'i' | 'u') && v.is_finite() =>
-            exact_float(v.trunc()).units
+            decimal_truncate(@decimal.Decimal::from_double(v))
           ObjectValue(Decimal(v)) if kind is ('d' | 'i' | 'u') =>
-            v.units / pow10(v.places)
+            decimal_truncate(v)
           _ if arg.as_bigint() is Some(n) => n
           _ => raise RenderError("Expected integer format argument")
         }
@@ -247,15 +247,15 @@ fn scientific_decimal(
   alternate : Bool,
   general : Bool,
 ) -> String {
-  let f = exact_float(n)
+  let f = @decimal.Decimal::from_double(n)
   let precision = if general { p.max(1) } else { p + 1 }
   let mut e = if n == 0.0 {
     0
   } else {
-    f.units.to_string().length() - 1 - f.places
+    f.coefficient.to_string().length() - 1 + f.exponent
   }
   let used = precision.min(1075)
-  let mut raw = f.rounded(used - 1 - e).to_string()
+  let mut raw = rounded_coefficient(f, used - 1 - e).to_string()
   if raw.length() > used {
     e += 1
     raw = raw[:used].to_owned()
@@ -286,6 +286,6 @@ fn fixed_decimal(
     return if number.is_nan() { "nan" } else { "inf" }
   }
   let p = precision.min(1074)
-  let digits = exact_float(number).rounded(p).to_string()
+  let digits = rounded_coefficient(@decimal.Decimal::from_double(number), p).to_string()
   point_text(digits, digits.length() - p, alternate) + "0".repeat(precision - p)
 }

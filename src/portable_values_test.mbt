@@ -188,26 +188,28 @@ test "fixed point preserves scale, signed operations, comparison and half-even t
   )
   check(
     "{{ d.quantize(e) }}|{{ (-d)|round(2) }}|{{ tie|round(2) }}|{{ a|round(-1) }}|{{ e|round(4) }}",
-    "-2.68|2.68|2.68|20|0.0100",
+    "-2.68|2.68|2.68|2E+1|0.0100",
   )
   check(
     "{{ d|int }}|{{ d|abs }}|{{ '%d %.2f'|format(d,d) }}|{{ not z }}|{{ b is number }}|{{ c is float }}",
     "-2|2.675|-2 -2.67|True|True|False",
   )
   check(
-    "{{ d//1 }}|{{ d%1 }}|{{ a/2 }}|{{ b/8 }}|{{ 1/c }}|{{ z/2 }}", "-2|-0.675|9.9950|0.0125|10|0",
+    "{{ d//1 }}|{{ d%1 }}|{{ a/2 }}|{{ b/8 }}|{{ 1/c }}|{{ z/2 }}", "-2|-0.675|9.9950|0.0125|1E+1|0",
   )
   check(
     "{{ b == c }}|{{ c == 0.1 }}|{{ c < 0.1 }}|{{ 0.1 > c }}|{{ 0.1 >= c }}|{{ c <= b }}",
     "True|False|True|True|True|True",
   )
   check(
-    "{{ [b,c,0.1]|unique|list }}|{{ [b,0.1,c,e,1]|sort }}", "[0.10, 0.1]|[0.01, 0.10, 0.1, 0.1, 1]",
+    "{{ [b,c,0.1]|unique|list }}|{{ [b,0.1,c,e,1]|sort }}", "[Decimal('0.10'), 0.1]|[Decimal('0.01'), Decimal('0.10'), Decimal('0.1'), 0.1, 1]",
+  )
+  check(
+    "{{ a/3 }}|{{ b.quantize(2) }}|{{ a**2 }}", "6.663333333333333333333333333|0|399.60010000",
   )
   for
     expr in [
-      "a+0.1", "a/3", "a/0", "b.quantize(2)", "a|round(1025)", "a**2", "a < 'x'",
-      "a + 'x'",
+      "a+0.1", "a/0", "b.quantize(0.1)", "a|round(1025)", "a < 'x'", "a + 'x'",
     ] {
     let page = env.from_string("{{ " + expr + " }}")
     assert_true(
@@ -221,8 +223,8 @@ test "fixed point preserves scale, signed operations, comparison and half-even t
       "",
       ".",
       "4.2.2",
-      "nan",
-      "0." + "1".repeat(1025),
+      "nan!",
+      "0." + "1".repeat(1250),
       "0".repeat(4100),
     ] {
     assert_true(

@@ -4,10 +4,10 @@ fn numeric_input(v : Value) -> Double? {
     DoubleValue(n) => Some(n)
     ObjectValue(Wide(n)) => Some(n.to_double())
     ObjectValue(Decimal(v)) =>
-      try @string.parse_double(v.text()[:]) catch {
-        _ => None
-      } noraise {
-        n => Some(n)
+      if v.is_signaling() {
+        None
+      } else {
+        Some(v.to_double())
       }
     IntValue(n) => Some(n.to_double())
     BoolValue(b) => Some(if b { 1.0 } else { 0.0 })
@@ -25,7 +25,10 @@ fn builtin_int(v : Value, args : Array[Value]) -> Value raise JinjaError {
     return v
   }
   if v is ObjectValue(Decimal(q)) {
-    return integer(q.units / pow10(q.places))
+    if q.is_nan() {
+      return args[0]
+    }
+    return integer(decimal_truncate(q))
   }
   if v.as_string() is Some(text) {
     guard args[1] is IntValue(radix) else {
@@ -54,7 +57,8 @@ fn builtin_int(v : Value, args : Array[Value]) -> Value raise JinjaError {
   }
   // Jinja retries as a decimal float, even when an explicit base was given.
   match numeric_input(v) {
-    Some(n) if n.is_finite() => integer(exact_float(n.trunc()).units)
+    Some(n) if n.is_finite() =>
+      integer(decimal_truncate(@decimal.Decimal::from_double(n)))
     _ => args[0]
   }
 }
@@ -160,26 +164,55 @@ fn Environment::install_numeric_filters(self : Environment) -> Unit {
   self.builtin(
     "round",
     [("precision", IntValue(0)), ("method", StrValue("common"))],
-    (_, v, args) => {
+    (state, v, args) => {
       guard args[0] is IntValue(precision) &&
         args[1].as_string() is Some("common" | "ceil" | "floor" as mode) &&
-        v.as_string() is None &&
-        numeric_input(v) is Some(n) else {
+        v.as_string() is None else {
+        raise RenderError("Invalid round argument")
+      }
+      if v is ObjectValue(Decimal(q)) {
+        if mode == "common" {
+          if precision < -MAX_DECIMAL_EXPONENT ||
+            precision > MAX_DECIMAL_EXPONENT + MAX_DECIMAL_PRECISION - 1 {
+            state.decimal.signal(InvalidOperation)
+            return ObjectValue(Decimal(@decimal.Decimal::nan()))
+          }
+          let quantum = @decimal.Decimal::unsafe_finite(1N, -precision)
+          return state.decimal.result(q.quantize(quantum, state.decimal.math))
+        }
+        if precision < 0 {
+          raise RenderError("TypeError: cannot multiply Decimal by float")
+        }
+        if precision > MAX_DECIMAL_PRECISION {
+          raise RenderError("Decimal size limit exceeded")
+        }
+        let scale = pow10(precision)
+        let product = state.decimal.result(
+          q.multiply(@decimal.Decimal::from_bigint(scale), state.decimal.math),
+        )
+        let rounding : @decimal.Rounding = if mode == "ceil" {
+          Ceiling
+        } else {
+          Floor
+        }
+        let (rounded, _) = require_decimal(product).to_integral_value(
+          @decimal.Context::new(rounding~),
+        )
+        return integer_division(decimal_truncate(rounded), scale)
+      }
+      guard numeric_input(v) is Some(n) else {
         raise RenderError("Invalid round argument")
       }
       if mode == "common" {
-        if v is ObjectValue(Decimal(q)) {
-          return q.quantize(precision)
-        }
         if v.as_bigint() is Some(units) {
           if precision >= 0 {
             return v
           }
-          if precision < -MAX_SCALE {
+          if precision < -MAX_INTEGER_BITS {
             return IntValue(0)
           }
-          let q : Fixed = { units, places: 0, }
-          return integer(q.rounded(precision) * pow10(-precision))
+          let q = @decimal.Decimal::from_bigint(units)
+          return integer(rounded_coefficient(q, precision) * pow10(-precision))
         }
       }
       DoubleValue(round_decimal(n, precision, mode))

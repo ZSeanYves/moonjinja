@@ -160,7 +160,7 @@ fn slice_value(
     result.push(items[i.to_int()])
   }
   if value is ObjectValue(Tuple(_, _)) {
-    ObjectValue(Tuple(result, false))
+    ObjectValue(Tuple(result, Plain))
   } else if value.as_string() is None {
     ListValue(result)
   } else {
@@ -196,7 +196,12 @@ fn check_assignment(
         }
         Module(exports) => check_assignment(MapValue(exports), ns, state)
         Loop(info, _) => check_assignment(ListValue(info.items), ns, state)
-        Wide(_) | Decimal(_) | SilentUndefined | FunctionRef(_) | Macro(_) => ()
+        Wide(_)
+        | Decimal(_)
+        | DecimalContext(_)
+        | SilentUndefined
+        | FunctionRef(_)
+        | Macro(_) => ()
       }
       state.leave()
     }

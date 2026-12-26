@@ -85,8 +85,24 @@ test "Jinja exact output and typed rejection, buffered and streaming" {
     for stream in [false, true] {
       let label = "\{sample.group} #\{sample.id} stream=\{stream} "
       let env = @moonjinja.Environment::new()
+      let defaults = @moonjinja.RenderOptions::default()
+      if sample.group.has_prefix("decimal") {
+        env.add_decimal_globals()
+      }
+      let options = match sample.group {
+        "decimal-compact" =>
+          defaults.with_decimal_context(
+            precision=4,
+            rounding=HalfUp,
+            emin=-5,
+            emax=5,
+          )
+        "decimal-untrapped" =>
+          defaults.with_decimal_context(precision=4, emin=-5, emax=5, traps=[])
+        _ => defaults
+      }
       env.set_options(
-        @moonjinja.RenderOptions::default()
+        options
         .with_autoescape(sample.autoescape)
         .with_strict_undefined(sample.strict.unwrap_or(true))
         .with_whitespace_control(
@@ -99,6 +115,9 @@ test "Jinja exact output and typed rejection, buffered and streaming" {
       try compare_case(env, sample, ctx, stream) catch {
         error => {
           let expected = match sample.error {
+            Some(kind) if sample.group.has_prefix("decimal") =>
+              error.stage() == Render &&
+              error.message().has_prefix("Template 'test.j2': " + kind + ":")
             Some("UndefinedError") =>
               error.stage() == Render &&
               (
