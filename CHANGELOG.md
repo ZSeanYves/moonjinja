@@ -1,57 +1,53 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-26
 
-- Render inline with `render`, `env.render_string` or `env.from_string`.
-  Register global data with `add_global`. Use `RenderOptions::jinja()` to
-  opt into permissive undefined values and strip one trailing newline.
-- Resolve dynamic parents, imports and include lists. `set_optional_loader`
-  distinguishes missing templates from loading errors for `select_template`
-  and `ignore missing`. Support scoped and required blocks.
-- Support recursive loops, neighboring items, `loop.changed`, tuple unpacking,
-  macro arguments and call expansion, common string and sequence methods,
-  and fixed-point percent formatting. Preserve source offsets during trimming.
-- Reduce compilation and rendering allocations by reusing built-in definitions,
-  indexing blocks during parsing and resolving loop fields on demand.
+### Upgrading from 0.2.1
 
-- Add the remaining 19 Jinja filter names, the `callable` test and the
-  `cycler`, `joiner` and `lipsum` globals. Check all three Jinja 3.1.6
-  registries against successful template calls. Decode HTML entities with
-  `Arcelyth/html_escape@0.3.6`.
-- **Source compatibility**. Extensions that match every `Value` variant must
-  handle `ObjectValue(TemplateObject)`. It represents helper objects, callable
-  references and tuples. Map items now display as tuples. A dot lookup
-  prefers map methods, so use brackets for keys named items, keys, values or get.
+- Extensions that match every `Value` variant must handle the new
+  `ObjectValue(TemplateObject)` variant for helpers, callables and tuples.
+- Dot lookup now prefers map methods. Use brackets for keys named `items`,
+  `keys`, `values` or `get`, for example `order['items']`.
+- Review snapshots for changes to booleans, nulls, integral floats, container
+  formatting, HTML escaping, whitespace, sorting and deduplication. Integers
+  outside the Int32 range now use Double and may lose precision.
+- Built-ins reject unknown, duplicate or excess arguments. Strict filters
+  reject undefined input except for `default`, `d` and `items`. Parenthesize
+  a filtered result before indexing it.
 
-- **Output changes** affect booleans, nulls, integral floats, lists, maps,
-  HTML quotes, safe-string concatenation, case-insensitive ordering and unique.
-  Review generated files and snapshot expectations before upgrading.
-- Add negative indices, slices, chained lookup, filtered loops, unpacking,
-  namespace assignment, block capture, filter and autoescape blocks.
-  Preserve later assignments in macros and resolve imported helpers locally.
-- Validate built-in argument names, duplicates and arity. Add map, select,
-  reject, attribute projections, HTML-safe JSON, limited percent formatting
-  and Unicode character data from moonbit-community/ucd 0.5.2.
-- Bound intermediate output and account for collection work and expression
-  recursion. Add per-kind sandbox grants and spans for interpolation failures.
-- Verify Python Jinja 3.1.6 outputs, error categories, spelling inventory and
-  keyword mutations. Run native release tests on Linux, macOS and Windows in CI.
-- Migrate to MoonBit 1.0.0-rc3 and native `moon doc`. Use `.moonignore` for
-  packaging. Move the benchmark import out of the runtime package dependencies.
-- Run shared fixtures through MoonJinja on all four targets and check the
-  reference outputs against MiniJinja 3.1.0 with Rust 1.101.0.
-- Enforce sandbox escaping regardless of option order. Keep host extensions
-  isolated after approval. Check every path separator before invoking a loader.
-- Escape replacement text in safe HTML and honor the optional replacement count.
-  Respect sort direction and case sensitivity. Preserve built-in error messages.
-- Reject stray block terminators, isolate included macros and correct unary
-  operator precedence. Strict filters now reject undefined input except for
-  `default`, `d` and `items`. Parenthesize a filtered result before indexing it.
-- Promote whole numbers beyond Int32 to Double instead of wrapping or clamping.
-  Larger numbers still have Double precision. Guard range stepping at Int32 limits.
-- Clear loader snapshots together with parsed templates on `clear_cache` and
-  `set_options`. The most recent registration for an extension kind and name
-  replaces either callback variant.
+### Rendering and compatibility
+
+- Render once with `@moonjinja.render` or `env.render_string`, compile with
+  `env.from_string` and register shared data with `env.add_global`.
+  `RenderOptions::jinja()` opts into permissive undefined handling and removes
+  one trailing newline. Strict defaults remain unchanged.
+- Resolve dynamic parents, context-aware imports and include lists. Use
+  `set_optional_loader` to distinguish absence from errors in `select_template`
+  and `ignore missing`. Support scoped, required and named blocks.
+- Add recursive and filtered loops, neighboring items, `loop.changed()`,
+  tuple unpacking, macro argument expansion, namespaces, captures, filter
+  blocks and autoescape blocks.
+- Support negative indices, slices, chained lookups, common string and
+  sequence methods, attribute projections, HTML-safe JSON and fixed-point
+  percent formatting. Correct unary precedence and macro scoping.
+- Cover all 99 Jinja 3.1.6 built-in names, including 19 more filters, the
+  `callable` test and the `cycler`, `joiner` and `lipsum` globals.
+
+### Reliability and performance
+
+- Escape replacement text in safe HTML with autoescaping enabled. Enforce
+  sandbox escaping, isolate extension arguments and grant access separately
+  for filters, functions and tests. Validate paths before invoking loaders.
+- Limit intermediate output, collection work and recursion. Reject stray
+  closing tags and preserve original source spans during whitespace trimming.
+  Clear loader snapshots on `clear_cache` and `set_options`.
+- Reuse built-in definitions, index blocks during parsing, resolve loop
+  fields on demand and parse attribute paths once per filter call.
+- Check 452 Jinja cases in buffered and streaming modes, plus 12 shared
+  MiniJinja 3.1.0 cases. Run native release tests on Linux, macOS and Windows.
+- Update to MoonBit 1.0.0-rc3, `moonbit-community/ucd@0.5.2` and
+  `Arcelyth/html_escape@0.3.6`. Generate API docs with `moon doc` and control
+  package contents with `.moonignore`.
 
 ## 0.2.1 - 2026-07-22
 

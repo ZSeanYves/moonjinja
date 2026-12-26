@@ -9,7 +9,7 @@ Wasm GC, JavaScript and native targets.
 ## Install
 
 ```sh
-moon add ZSeanYves/moonjinja@0.2.1
+moon add ZSeanYves/moonjinja@0.3.0
 ```
 
 Add the import to your executable package’s `moon.pkg`.
@@ -24,10 +24,12 @@ import {
 
 ```moonbit
 fn main {
-  let env = @moonjinja.Environment::new()
-  env.set_options(@moonjinja.RenderOptions::default().with_autoescape(true))
-  env.add_template("hello.html", "<p>Hello, {{ name | upper }}!</p>")
-  println(env.render("hello.html", { "name": "Tom & Jerry" }))
+  let html = @moonjinja.render(
+    "<p>Hello, {{ name | upper }}!</p>",
+    { "name": "Tom & Jerry" },
+    options=@moonjinja.RenderOptions::default().with_autoescape(true),
+  )
+  println(html)
 }
 ```
 
@@ -35,15 +37,12 @@ fn main {
 <p>Hello, TOM &amp; JERRY!</p>
 ```
 
-Reuse `env` to render the same template with different data. By default, missing
-variables raise an error and HTML autoescaping is off. Use trusted templates
-and pass user input as data. In 0.2.1, avoid using `replace` to insert user
-input into HTML marked `safe`.
+By default, missing variables raise an error and HTML autoescaping is off.
+Use trusted templates and pass user input as data.
 
-## Migrating Jinja templates on `main`
+## Reuse a template
 
-These APIs are [unreleased](CHANGELOG.md#unreleased). Use `@moonjinja.render(source, data)`
-for a single render or compile once with `env.from_string(source)`.
+Compile once with `env.from_string` and call `page.render` with different data.
 
 ```moonbit
 let env = @moonjinja.Environment::new(options=@moonjinja.RenderOptions::jinja())
@@ -52,7 +51,7 @@ let page = env.from_string("{{ site }} / {{ name }}")
 println(page.render({ "name": "Ada" })) // Moon / Ada
 ```
 
-`jinja()` prints missing variables as empty strings and removes one final
-newline. Set `with_autoescape(true)` for HTML. All 99 Jinja 3.1.6 built-in
-names have test cases. Check output when templates rely on Python objects,
-custom extensions or numeric precision.
+`RenderOptions::jinja()` prints missing variables as empty strings and strips
+one trailing newline. All 99 Jinja 3.1.6 built-in names have test cases.
+When [upgrading from 0.2.1](CHANGELOG.md#upgrading-from-021), check templates
+that rely on Python objects, custom extensions or numeric precision.
