@@ -3,3 +3,5 @@ _build/
 .mooncakes/
 .DS_Store
 /src/differential/*_generated_test.mbt
+
+.vscode/
