@@ -1,10 +1,10 @@
 name = "ZSeanYves/moonjinja"
 
-version = "0.5.0"
+version = "0.5.1"
 
 readme = "README.md"
 
-repository = "https://github.com/ZSeanYves/moonjinja.git"
+repository = "https://github.com/moonbit-community/moonjinja.git"
 
 license = "Apache-2.0"
 

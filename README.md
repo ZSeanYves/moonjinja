@@ -8,8 +8,11 @@ Wasm GC, JavaScript and native targets.
 
 ## Install
 
+The source repository has moved to [moonbit-community/moonjinja](https://github.com/moonbit-community/moonjinja).
+The Mooncakes module name and import path remain `ZSeanYves/moonjinja`.
+
 ```sh
-moon add ZSeanYves/moonjinja@0.5.0
+moon add ZSeanYves/moonjinja@0.5.1
 ```
 
 Add the import to your executable package’s `moon.pkg`.

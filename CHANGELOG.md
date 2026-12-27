@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 - 2026-12-27
+
+Updated the repository link and installation instructions after the move to
+[moonbit-community/moonjinja](https://github.com/moonbit-community/moonjinja).
+The Mooncakes module name and import path remain `ZSeanYves/moonjinja`.
+The API and runtime behavior are unchanged.
+
 ## 0.5.0 - 2026-12-27
 
 ### Upgrading from 0.4.0

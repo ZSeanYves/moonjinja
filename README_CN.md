@@ -7,8 +7,11 @@ MoonJinja 是 MoonBit 的 Jinja 风格模板引擎。任何实现了 `ToJson` �
 
 ## 安装
 
+源码仓库已迁至 [moonbit-community/moonjinja](https://github.com/moonbit-community/moonjinja)。
+Mooncakes 模块名和导入路径仍为 `ZSeanYves/moonjinja`。
+
 ```sh
-moon add ZSeanYves/moonjinja@0.5.0
+moon add ZSeanYves/moonjinja@0.5.1
 ```
 
 在可执行包的 `moon.pkg` 中添加导入。
